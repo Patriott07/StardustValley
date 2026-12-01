@@ -63,7 +63,8 @@ export interface DialogChoice {
     | 'open_market'
     | 'trade_bandit'
     | 'brief_mission4'
-    | 'open_wish_altar';
+    | 'open_wish_altar'
+    | 'trade_npc_order';
   disabled?: boolean;
 }
 
@@ -73,6 +74,7 @@ export interface DialogState {
   lines: string[];
   lineIndex: number;
   choices: DialogChoice[];
+  orderId?: string;
 }
 
 export type RewardVisualType =
@@ -189,6 +191,38 @@ export interface FeedbackDelta {
   tone: 'coin' | 'stardust' | 'warning';
 }
 
+export interface NpcOrderDefinition {
+  id: string;
+  npcName: string;
+  npcRole: string;
+  areaId: AreaId;
+  pos: { x: number; z: number };
+  rotY: number;
+  isRaftOutpost?: boolean;
+  accentColor: string;
+  shirtHex: number;
+  hatHex: number | null;
+  pantsHex: number;
+  targetSpeciesId: string;
+  targetCount: number;
+  rewardStardust: number;
+  rewardCoins: number;
+  hintLocation: string;
+  dialogGreeting: string;
+  dialogHint: string;
+  dialogComplete: string;
+  dialogAfter: string;
+}
+
+export interface ActiveEventInfo {
+  areaId: AreaId;
+  areaName: string;
+  x: number;
+  z: number;
+  distanceMeters: number;
+  secondsLeft: number;
+}
+
 export interface GameSnapshot {
   started: boolean;
   areaId: AreaId;
@@ -242,6 +276,14 @@ export interface GameSnapshot {
   totalFishCaught: number;
   elapsedSeconds: number;
 
+  // 12 NPC Sub-Missions, Milestones & Dynamic Ocean Events
+  completedOrderIds: string[];
+  discoveredOrderIds: string[];
+  milestoneDustClaimed: number;
+  activeMeteor: ActiveEventInfo | null;
+  activeFrenzy: ActiveEventInfo | null;
+  isGoldenFrenzySpot: boolean;
+
   // Active HUD context
   interactionPrompt: string | null;
   canFishHere: boolean;
@@ -259,6 +301,7 @@ export interface GameSnapshot {
     weightKg: number;
     rarity: FishRarity;
     coinValue: number;
+    bonusStardust?: number;
     color: string;
     isNew: boolean;
   } | null;

@@ -3,13 +3,17 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   AREAS,
   FISH_SPECIES,
+  FRENZY_SPOTS,
   MAX_TOOL_LEVEL,
+  METEOR_SPOTS,
+  NPC_ORDERS,
   ROD_UPGRADE_COSTS,
   STARDUST_COIN_RATE,
   WATER_TRAUMA_LINES,
 } from './data';
 import { GAME_TEXTS, formatText } from './textStore';
 import {
+  ActiveEventInfo,
   ActiveModal,
   AreaId,
   CameraMode,
@@ -186,6 +190,23 @@ export class StardustGameEngine {
   private totalFishCaught = 0;
   private elapsedSeconds = 0;
   private lastAreaId: AreaId = 1;
+
+  // 12 NPC Orders, Species Milestones & Dynamic World Events
+  private completedOrderIds = new Set<string>();
+  private discoveredOrderIds = new Set<string>();
+  private milestoneDustClaimed = 0;
+  private activeMeteor: { x: number; z: number; areaId: AreaId; timeLeft: number } | null = null;
+  private meteorCooldown = 16;
+  private meteorSpotIdx = 0;
+  private activeFrenzy: {
+    x: number;
+    z: number;
+    areaId: AreaId;
+    habitat: 'coast' | 'ocean' | 'underwater';
+    timeLeft: number;
+  } | null = null;
+  private frenzyCooldown = 28;
+  private frenzySpotIdx = 0;
 
   private monologue: string | null = null;
   private monologueTimer = 0;
@@ -721,6 +742,19 @@ export class StardustGameEngine {
     this.elapsedSeconds = 0;
     this.lastAreaId = 1;
 
+    this.completedOrderIds.clear();
+    this.discoveredOrderIds.clear();
+    this.milestoneDustClaimed = 0;
+    this.activeMeteor = null;
+    this.meteorCooldown = 16;
+    this.meteorSpotIdx = 0;
+    this.activeFrenzy = null;
+    this.frenzyCooldown = 28;
+    this.frenzySpotIdx = 0;
+    this.world.meteorVisual.group.visible = false;
+    this.world.meteorVisual.interactable.collected = true;
+    this.world.frenzyVisual.group.visible = false;
+
     this.isOnBoat = false;
     this.isUnderwater = false;
     this.wasInsideCave = false;
@@ -765,6 +799,11 @@ export class StardustGameEngine {
     this.currentLookAt.set(30, 2.5, 193);
 
     for (const item of this.world.interactables) {
+      if (item.type === 'stardust_meteor') {
+        item.collected = true;
+        item.mesh.visible = false;
+        continue;
+      }
       item.collected = false;
       item.mesh.visible = true;
       setChestOpenedState(item, false);
@@ -931,6 +970,33 @@ export class StardustGameEngine {
         }
         case 'npc_guardian': {
           this.openGuardianDialog();
+          return;
+        }
+        case 'npc_order': {
+          if (item.orderId) {
+            this.openNpcOrderDialog(item.orderId);
+          }
+          return;
+        }
+        case 'stardust_meteor': {
+          if (!this.activeMeteor) return;
+          item.collected = true;
+          item.mesh.visible = false;
+          const mx = this.activeMeteor.x;
+          const mz = this.activeMeteor.z;
+          this.activeMeteor = null;
+          this.meteorCooldown = 55;
+          this.stardust = Math.min(200, this.stardust + 5);
+          this.goldCoins += 15;
+          cozyAudio.playChestOpen('legendary');
+          cozyAudio.playStardust();
+          this.vfx.spawnBurst(mx, WATER_Y + 1.2, mz, 'sparkle_gold', 28);
+          this.addCameraShake(0.36, 0.22, 0.8);
+          this.triggerFlashVignette('gold', 0.65);
+          this.emitDelta('+5 Stardust · +15 Coin', 'stardust');
+          this.showToast(GAME_TEXTS.toasts.meteorCollected, 4.2);
+          this.saveProgress();
+          this.emitSnapshot();
           return;
         }
         case 'cave_enter': {
@@ -1395,6 +1461,58 @@ export class StardustGameEngine {
     this.emitSnapshot();
   }
 
+  private openNpcOrderDialog(orderId: string): void {
+    const order = NPC_ORDERS.find((o) => o.id === orderId);
+    if (!order) return;
+    this.discoveredOrderIds.add(order.id);
+    const sp = FISH_SPECIES.find((f) => f.id === order.targetSpeciesId);
+    const fishName = sp?.name ?? order.targetSpeciesId;
+    const completed = this.completedOrderIds.has(order.id);
+
+    if (completed) {
+      this.activeDialog = {
+        speaker: order.npcName,
+        role: order.npcRole,
+        lines: [order.dialogAfter],
+        lineIndex: 0,
+        choices: [{ label: GAME_TEXTS.dialogs.mayor.close, action: 'close' }],
+        orderId: order.id,
+      };
+    } else {
+      const invItem = this.fishInventory.find((i) => i.speciesId === order.targetSpeciesId);
+      const haveCount = invItem?.count ?? 0;
+      const ready = haveCount >= order.targetCount;
+      const tradeLabel = ready
+        ? formatText(GAME_TEXTS.dialogs.orderActions.tradeReady, {
+            fish: fishName,
+            count: order.targetCount,
+            dust: order.rewardStardust,
+            coins: order.rewardCoins,
+          })
+        : formatText(GAME_TEXTS.dialogs.orderActions.tradeMissing, {
+            fish: fishName,
+            have: haveCount,
+            count: order.targetCount,
+          });
+      this.activeDialog = {
+        speaker: order.npcName,
+        role: order.npcRole,
+        lines: [order.dialogGreeting, order.dialogHint],
+        lineIndex: 0,
+        choices: [
+          { label: tradeLabel, action: 'trade_npc_order', disabled: !ready },
+          { label: GAME_TEXTS.dialogs.orderActions.close, action: 'close' },
+        ],
+        orderId: order.id,
+      };
+    }
+
+    this.setModalPaused(true, true);
+    this.callbacks.onDialog({ ...this.activeDialog });
+    this.callbacks.onModal('dialog');
+    this.emitSnapshot();
+  }
+
   public advanceDialog(): void {
     if (!this.activeDialog) return;
     if (this.activeDialog.lineIndex < this.activeDialog.lines.length - 1) {
@@ -1413,6 +1531,49 @@ export class StardustGameEngine {
       this.callbacks.onDialog(null);
       this.setModalPaused(true, false);
       this.callbacks.onModal('market');
+      return;
+    }
+    if (action === 'trade_npc_order' && this.activeDialog?.orderId) {
+      const order = NPC_ORDERS.find((o) => o.id === this.activeDialog?.orderId);
+      if (!order || this.completedOrderIds.has(order.id)) return;
+      const idx = this.fishInventory.findIndex((i) => i.speciesId === order.targetSpeciesId);
+      if (idx === -1 || this.fishInventory[idx].count < order.targetCount) return;
+
+      this.fishInventory[idx].count -= order.targetCount;
+      if (this.fishInventory[idx].count <= 0) {
+        this.fishInventory.splice(idx, 1);
+      }
+      this.completedOrderIds.add(order.id);
+      this.stardust = Math.min(200, this.stardust + order.rewardStardust);
+      this.goldCoins += order.rewardCoins;
+
+      cozyAudio.playChestOpen('rare');
+      cozyAudio.playStardust();
+      const p = this.world.player.group.position;
+      this.vfx.spawnBurst(p.x, p.y + 1.5, p.z, 'sparkle_gold', 24);
+      this.addCameraShake(0.3, 0.14, 0.55);
+      this.triggerFlashVignette('gold', 0.6);
+      this.emitDelta(`+${order.rewardStardust} Stardust · +${order.rewardCoins} Coin`, 'stardust');
+      this.showToast(
+        formatText(GAME_TEXTS.toasts.orderCompleted, {
+          npc: order.npcName,
+          dust: order.rewardStardust,
+          coins: order.rewardCoins,
+        }),
+        4.2
+      );
+
+      this.activeDialog = {
+        speaker: order.npcName,
+        role: order.npcRole,
+        lines: [order.dialogComplete],
+        lineIndex: 0,
+        choices: [{ label: GAME_TEXTS.dialogs.mayor.close, action: 'close' }],
+        orderId: order.id,
+      };
+      this.callbacks.onDialog({ ...this.activeDialog });
+      this.saveProgress();
+      this.emitSnapshot();
       return;
     }
     if (action === 'give_fishing_rod') {
@@ -1573,6 +1734,13 @@ export class StardustGameEngine {
     this.emitSnapshot();
   }
 
+  private isNearActiveFrenzy(x: number, z: number): boolean {
+    return (
+      this.activeFrenzy !== null &&
+      Math.hypot(x - this.activeFrenzy.x, z - this.activeFrenzy.z) <= 13.5
+    );
+  }
+
   // --- Fishing Logic ---
   private detectFishingZone(): {
     canFish: boolean;
@@ -1600,6 +1768,14 @@ export class StardustGameEngine {
     }
 
     if (this.isOnBoat) {
+      if (this.isNearActiveFrenzy(px, pz) && this.activeFrenzy) {
+        return {
+          canFish: true,
+          habitat: this.activeFrenzy.habitat,
+          isHotspot: true,
+          label: GAME_TEXTS.zones.goldenFrenzy,
+        };
+      }
       for (const hs of this.world.hotspots) {
         if (Math.hypot(px - hs.position.x, pz - hs.position.z) <= hs.radius) {
           return {
@@ -1636,6 +1812,14 @@ export class StardustGameEngine {
         }
       }
       if (nearWater) {
+        if (this.isNearActiveFrenzy(px, pz) && this.activeFrenzy) {
+          return {
+            canFish: true,
+            habitat: this.activeFrenzy.habitat,
+            isHotspot: true,
+            label: GAME_TEXTS.zones.goldenFrenzy,
+          };
+        }
         const area = getAreaAt(px, pz);
         const habitat: FishingHabitat = area === 4 ? 'underwater' : area === 1 ? 'coast' : 'ocean';
         return {
@@ -1859,7 +2043,13 @@ export class StardustGameEngine {
         this.bobberPos.copy(this.castEndPos);
         this.world.bobberMesh.position.copy(this.bobberPos);
         this.fishing.phase = 'waiting';
-        this.fishingTimer = 1.3 + Math.random() * 1.7;
+        const inFrenzy =
+          this.isNearActiveFrenzy(this.bobberPos.x, this.bobberPos.z) ||
+          this.isNearActiveFrenzy(
+            this.world.player.group.position.x,
+            this.world.player.group.position.z
+          );
+        this.fishingTimer = inFrenzy ? 0.65 + Math.random() * 0.75 : 1.3 + Math.random() * 1.7;
         cozyAudio.playSplash();
         this.vfx.spawnBurst(this.bobberPos.x, this.bobberPos.y, this.bobberPos.z, 'splash', 14);
         this.vfx.spawnRing(this.bobberPos.x, this.bobberPos.y + 0.06, this.bobberPos.z, 0xe0f2fe, 0.35, 2.2, 0.65);
@@ -1970,6 +2160,34 @@ export class StardustGameEngine {
         if (existing) existing.count += 1;
         else this.fishInventory.push({ speciesId: species.id, weightKg, count: 1 });
 
+        const inFrenzy =
+          this.isNearActiveFrenzy(this.bobberPos.x, this.bobberPos.z) ||
+          this.isNearActiveFrenzy(
+            this.world.player.group.position.x,
+            this.world.player.group.position.z
+          );
+        if (inFrenzy) {
+          this.goldCoins += species.coinValue;
+          this.stardust = Math.min(200, this.stardust + 2);
+          this.emitDelta(`+2 Stardust · +${species.coinValue} Coin`, 'stardust');
+        }
+
+        // Species collection milestone: +3 Stardust every 5 unique species caught
+        const earnedMilestones = Math.floor(this.caughtSpeciesIds.size / 5);
+        if (earnedMilestones > this.milestoneDustClaimed) {
+          const diff = earnedMilestones - this.milestoneDustClaimed;
+          this.milestoneDustClaimed = earnedMilestones;
+          this.stardust = Math.min(200, this.stardust + diff * 3);
+          cozyAudio.playStardust();
+          if (!inFrenzy) {
+            this.emitDelta(`+${diff * 3} Stardust`, 'stardust');
+          }
+          this.showToast(
+            formatText(GAME_TEXTS.toasts.speciesMilestone, { count: this.caughtSpeciesIds.size }),
+            4.5
+          );
+        }
+
         this.fishing.phase = 'caught';
         this.fishing.lastCatch = { species, weightKg, isNewSpecies: isNew };
         this.hookedSpecies = null;
@@ -1998,7 +2216,8 @@ export class StardustGameEngine {
           name: species.name,
           weightKg,
           rarity: species.rarity,
-          coinValue: species.coinValue,
+          coinValue: inFrenzy ? species.coinValue * 2 : species.coinValue,
+          bonusStardust: inFrenzy ? 2 : undefined,
           color: species.color,
           isNew,
         };
@@ -2031,8 +2250,8 @@ export class StardustGameEngine {
             accentColor: species.color,
           });
         } else {
-          // Repeat catch: skip popup, give punchy camera shake + crisp white vignette flash!
-          this.triggerFlashVignette('white', 0.45);
+          // Repeat catch: skip popup, give punchy camera shake + crisp white/gold vignette flash!
+          this.triggerFlashVignette(inFrenzy ? 'gold' : 'white', 0.45);
           this.addCameraShake(
             species.rarity === 'Legendaris' ? 0.52 : species.rarity === 'Epik' ? 0.42 : 0.34,
             0.18,
@@ -2099,6 +2318,23 @@ export class StardustGameEngine {
         sc.group.position.set(sx, sc.baseY + Math.sin(elapsed * 0.9 + sc.phase) * 1.1, sz);
         sc.group.rotation.y = -ang;
         sc.group.rotation.x = Math.cos(elapsed * 0.9 + sc.phase) * 0.1;
+      } else if (sc.kind === 'turtle') {
+        const waveY = getWaterWaveHeight(sx, sz, elapsed);
+        const swimY = Math.min(
+          WATER_Y + waveY - 0.35,
+          sc.baseY + Math.sin(elapsed * 1.1 + sc.phase) * 0.45
+        );
+        sc.group.position.set(sx, swimY, sz);
+        sc.group.rotation.y = -ang;
+        sc.group.rotation.x = Math.cos(elapsed * 1.1 + sc.phase) * 0.08;
+        sc.group.rotation.z = Math.sin(elapsed * 0.9 + sc.phase) * 0.06;
+        if (sc.limbs && sc.limbs.length >= 4) {
+          const flap = Math.sin(elapsed * 3.2 + sc.phase) * 0.46;
+          sc.limbs[0].rotation.z = flap;
+          sc.limbs[1].rotation.z = -flap;
+          sc.limbs[2].rotation.z = -flap * 0.55;
+          sc.limbs[3].rotation.z = flap * 0.55;
+        }
       } else {
         const pulse = Math.sin(elapsed * 1.5 + sc.phase);
         sc.group.position.set(sx, sc.baseY + pulse * 1.8, sz);
@@ -2288,11 +2524,13 @@ export class StardustGameEngine {
         if (this.guardCooldownTimer > 0) {
           this.guardCooldownTimer = Math.max(0, this.guardCooldownTimer - dt);
         }
+        this.updateWorldEvents(dt, elapsed, true);
         this.updatePlayerAndCamera(dt, elapsed);
         this.updateArea5Guards(dt, elapsed);
         this.updateFishing(dt, elapsed);
       } else {
-        // Keep player camera live right where Andy stands during dialog!
+        // Keep player camera live & event visuals gently pulsing during dialog!
+        this.updateWorldEvents(dt, elapsed, false);
         this.updateCameraTransform(dt, elapsed);
       }
       this.updateTimersAndSnapshot(dt);
@@ -2349,6 +2587,92 @@ export class StardustGameEngine {
       this.frameId = requestAnimationFrame(this.tick);
     }
   };
+
+  private updateWorldEvents(dt: number, elapsed: number, advanceTimers: boolean): void {
+    if (advanceTimers) {
+      if (this.activeMeteor) {
+        this.activeMeteor.timeLeft -= dt;
+        if (this.activeMeteor.timeLeft <= 0) {
+          this.activeMeteor = null;
+          this.meteorCooldown = 48;
+          this.world.meteorVisual.group.visible = false;
+          this.world.meteorVisual.interactable.collected = true;
+        }
+      } else {
+        this.meteorCooldown -= dt;
+        if (this.meteorCooldown <= 0) {
+          const spot = METEOR_SPOTS[this.meteorSpotIdx % METEOR_SPOTS.length];
+          this.meteorSpotIdx += 1;
+          this.activeMeteor = {
+            x: spot.x,
+            z: spot.z,
+            areaId: spot.areaId,
+            timeLeft: 105,
+          };
+          this.world.meteorVisual.interactable.position.set(spot.x, WATER_Y, spot.z);
+          this.world.meteorVisual.interactable.collected = false;
+          this.world.meteorVisual.group.visible = true;
+          cozyAudio.playStardust();
+          this.showToast(
+            formatText(GAME_TEXTS.toasts.meteorSpawned, { area: AREAS[spot.areaId].name }),
+            4.8
+          );
+        }
+      }
+
+      if (this.activeFrenzy) {
+        this.activeFrenzy.timeLeft -= dt;
+        if (this.activeFrenzy.timeLeft <= 0) {
+          this.activeFrenzy = null;
+          this.frenzyCooldown = 42;
+          this.world.frenzyVisual.group.visible = false;
+        }
+      } else {
+        this.frenzyCooldown -= dt;
+        if (this.frenzyCooldown <= 0) {
+          const spot = FRENZY_SPOTS[this.frenzySpotIdx % FRENZY_SPOTS.length];
+          this.frenzySpotIdx += 1;
+          this.activeFrenzy = {
+            x: spot.x,
+            z: spot.z,
+            areaId: spot.areaId,
+            habitat: spot.habitat,
+            timeLeft: 115,
+          };
+          this.world.frenzyVisual.group.visible = true;
+          cozyAudio.playCoin();
+          this.showToast(
+            formatText(GAME_TEXTS.toasts.frenzySpawned, { area: AREAS[spot.areaId].name }),
+            4.8
+          );
+        }
+      }
+    }
+
+    if (this.activeMeteor) {
+      const m = this.activeMeteor;
+      const waveY = getWaterWaveHeight(m.x, m.z, elapsed);
+      const mv = this.world.meteorVisual;
+      mv.group.position.set(m.x, WATER_Y + waveY, m.z);
+      mv.crystal.rotation.y = elapsed * 1.8;
+      mv.crystal.position.y = 1.45 + Math.sin(elapsed * 2.6) * 0.25;
+      const rs = 1 + Math.sin(elapsed * 3.2) * 0.14;
+      mv.ring.scale.set(rs, rs, 1);
+      mv.interactable.position.set(m.x, WATER_Y + waveY, m.z);
+    }
+
+    if (this.activeFrenzy) {
+      const f = this.activeFrenzy;
+      const waveY = getWaterWaveHeight(f.x, f.z, elapsed);
+      const fv = this.world.frenzyVisual;
+      fv.group.position.set(f.x, WATER_Y + waveY, f.z);
+      const s1 = 1 + Math.sin(elapsed * 2.4) * 0.08;
+      const s2 = 1 + Math.cos(elapsed * 2.8) * 0.12;
+      fv.outerRing.scale.set(s1, s1, 1);
+      fv.innerRing.scale.set(s2, s2, 1);
+      fv.motes.rotation.y = elapsed * 1.45;
+    }
+  }
 
   private updateTimersAndSnapshot(dt: number): void {
     if (this.monologueTimer > 0) {
@@ -3348,6 +3672,35 @@ export class StardustGameEngine {
       caughtSpeciesIds: Array.from(this.caughtSpeciesIds),
       totalFishCaught: this.totalFishCaught,
       elapsedSeconds: Math.floor(this.elapsedSeconds),
+
+      completedOrderIds: Array.from(this.completedOrderIds),
+      discoveredOrderIds: Array.from(this.discoveredOrderIds),
+      milestoneDustClaimed: this.milestoneDustClaimed,
+      activeMeteor: this.activeMeteor
+        ? {
+            areaId: this.activeMeteor.areaId,
+            areaName: AREAS[this.activeMeteor.areaId].name,
+            x: this.activeMeteor.x,
+            z: this.activeMeteor.z,
+            distanceMeters: Math.round(
+              Math.hypot(p.x - this.activeMeteor.x, p.z - this.activeMeteor.z)
+            ),
+            secondsLeft: Math.max(0, Math.ceil(this.activeMeteor.timeLeft)),
+          }
+        : null,
+      activeFrenzy: this.activeFrenzy
+        ? {
+            areaId: this.activeFrenzy.areaId,
+            areaName: AREAS[this.activeFrenzy.areaId].name,
+            x: this.activeFrenzy.x,
+            z: this.activeFrenzy.z,
+            distanceMeters: Math.round(
+              Math.hypot(p.x - this.activeFrenzy.x, p.z - this.activeFrenzy.z)
+            ),
+            secondsLeft: Math.max(0, Math.ceil(this.activeFrenzy.timeLeft)),
+          }
+        : null,
+      isGoldenFrenzySpot: this.isNearActiveFrenzy(p.x, p.z),
 
       interactionPrompt: nearest ? `[E] ${nearest.label}` : boatPrompt,
       canFishHere: fishZone.canFish,

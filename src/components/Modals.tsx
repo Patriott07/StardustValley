@@ -15,6 +15,7 @@ import {
   FISH_SPECIES,
   MAX_TOOL_LEVEL,
   MISSIONS,
+  NPC_ORDERS,
   ROD_UPGRADE_COSTS,
 } from '../game/data';
 import { GAME_TEXTS, formatText } from '../game/textStore';
@@ -129,7 +130,7 @@ export const Modals: React.FC<ModalsProps> = ({
 }) => {
   const [homeView, setHomeView] = useState<'main' | 'setting' | 'credit' | 'quit'>('main');
   const [pauseView, setPauseView] = useState<'menu' | 'option' | 'mission' | 'control'>('menu');
-  const [journalTab, setJournalTab] = useState<'map' | 'fish' | 'lore'>('map');
+  const [journalTab, setJournalTab] = useState<'map' | 'fish' | 'orders' | 'lore'>('map');
   const [wishInput, setWishInput] = useState(GAME_TEXTS.meta.defaultWish);
   const tM = GAME_TEXTS.ui.modals;
 
@@ -317,10 +318,12 @@ export const Modals: React.FC<ModalsProps> = ({
                   key={idx}
                   disabled={c.disabled}
                   onClick={() => onDialogAction(c.action)}
-                  className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                    idx === 0 && c.action !== 'close'
-                      ? 'bg-teal-600 text-white hover:bg-teal-500'
-                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                    c.disabled
+                      ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                      : idx === 0 && c.action !== 'close'
+                        ? 'bg-teal-600 text-white hover:bg-teal-500 cursor-pointer'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer'
                   }`}
                 >
                   {c.label}
@@ -726,7 +729,7 @@ export const Modals: React.FC<ModalsProps> = ({
             </button>
           </div>
 
-          <div className="mt-4 flex items-center gap-1 rounded-xl bg-slate-100 p-1 w-fit">
+          <div className="mt-4 flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 w-fit">
             {[
               { id: 'map', label: tM.journal.tabMap },
               {
@@ -734,6 +737,12 @@ export const Modals: React.FC<ModalsProps> = ({
                 label: formatText(tM.journal.tabFish, {
                   caught: snap.caughtSpeciesIds.length,
                   total: FISH_SPECIES.length,
+                }),
+              },
+              {
+                id: 'orders',
+                label: formatText(tM.journal.tabOrders, {
+                  done: snap.completedOrderIds.length,
                 }),
               },
               { id: 'lore', label: tM.journal.tabLore },
@@ -820,41 +829,132 @@ export const Modals: React.FC<ModalsProps> = ({
             )}
 
             {journalTab === 'fish' && (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {FISH_SPECIES.map((sp) => {
-                  const caught = snap.caughtSpeciesIds.includes(sp.id);
-                  const style = getFishBookCardStyle(sp.rarity, caught);
-                  return (
-                    <div
-                      key={sp.id}
-                      className={`rounded-xl border p-3 text-xs ${style.card}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+              <div className="space-y-3">
+                <div className="rounded-xl border border-amber-200 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-900">
+                  {formatText(tM.journal.milestoneProgress, {
+                    caught: snap.caughtSpeciesIds.length,
+                    next: Math.min(
+                      FISH_SPECIES.length,
+                      (Math.floor(snap.caughtSpeciesIds.length / 5) + 1) * 5
+                    ),
+                  })}
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {FISH_SPECIES.map((sp) => {
+                    const caught = snap.caughtSpeciesIds.includes(sp.id);
+                    const style = getFishBookCardStyle(sp.rarity, caught);
+                    return (
+                      <div
+                        key={sp.id}
+                        className={`rounded-xl border p-3 text-xs ${style.card}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full border border-slate-900/20 shrink-0"
+                              style={{ backgroundColor: caught ? sp.color : '#cbd5e1' }}
+                            />
+                            <span className="font-semibold text-slate-900">
+                              {caught ? sp.name : tM.journal.uncaught}
+                            </span>
+                          </div>
                           <span
-                            className="h-2.5 w-2.5 rounded-full border border-slate-900/20 shrink-0"
-                            style={{ backgroundColor: caught ? sp.color : '#cbd5e1' }}
-                          />
-                          <span className="font-semibold text-slate-900">
-                            {caught ? sp.name : tM.journal.uncaught}
+                            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${style.badge}`}
+                          >
+                            {sp.rarity}
                           </span>
                         </div>
-                        <span
-                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${style.badge}`}
-                        >
-                          {sp.rarity}
-                        </span>
+                        <div className="mt-1 text-[11px] text-slate-600">
+                          {formatText(tM.journal.fishMeta, {
+                            habitat: sp.habitat,
+                            coins: sp.coinValue,
+                          })}
+                        </div>
+                        {caught && <p className="mt-1.5 text-[11px] text-slate-700">{sp.lore}</p>}
                       </div>
-                      <div className="mt-1 text-[11px] text-slate-600">
-                        {formatText(tM.journal.fishMeta, {
-                          habitat: sp.habitat,
-                          coins: sp.coinValue,
-                        })}
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {journalTab === 'orders' && (
+              <div className="space-y-3">
+                <p className="text-xs leading-relaxed text-slate-600">{tM.journal.ordersIntro}</p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {NPC_ORDERS.map((order) => {
+                    const completed = snap.completedOrderIds.includes(order.id);
+                    const discovered = snap.discoveredOrderIds.includes(order.id);
+                    const sp = FISH_SPECIES.find((f) => f.id === order.targetSpeciesId);
+                    const invItem = snap.fishInventory.find(
+                      (i) => i.speciesId === order.targetSpeciesId
+                    );
+                    const haveCount = invItem?.count ?? 0;
+                    const ready = !completed && discovered && haveCount >= order.targetCount;
+                    return (
+                      <div
+                        key={order.id}
+                        className={`rounded-xl border p-3 text-xs ${
+                          completed
+                            ? 'border-emerald-300 bg-emerald-50/75'
+                            : ready
+                              ? 'border-amber-300 bg-amber-50/80'
+                              : discovered
+                                ? 'border-teal-200 bg-white'
+                                : 'border-slate-200 bg-slate-50/80 opacity-85'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-semibold text-slate-900">{order.npcName}</div>
+                            <div className="text-[11px] text-slate-500">{order.npcRole}</div>
+                          </div>
+                          {completed ? (
+                            <span className="flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              <CheckCircle2 className="h-3 w-3" />
+                              {tM.journal.orderDoneBadge}
+                            </span>
+                          ) : ready ? (
+                            <span className="rounded-md border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                              {tM.journal.orderReadyBadge}
+                            </span>
+                          ) : (
+                            <span className="font-mono-tabular text-[11px] font-semibold text-amber-700">
+                              +{order.rewardStardust} Dust · +{order.rewardCoins}c
+                            </span>
+                          )}
+                        </div>
+
+                        {discovered || completed ? (
+                          <div className="mt-2 space-y-1">
+                            <div className="flex items-center justify-between text-[11px] font-medium text-slate-700">
+                              <span>
+                                {sp?.name ?? order.targetSpeciesId} × {order.targetCount}
+                              </span>
+                              {!completed && (
+                                <span className="font-mono-tabular text-teal-700">
+                                  {haveCount}/{order.targetCount}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-600">
+                              <strong className="text-slate-700">
+                                {tM.journal.orderHintLabel}
+                              </strong>{' '}
+                              {order.hintLocation}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-[11px] text-slate-500">
+                            {formatText(tM.journal.orderUndiscovered, {
+                              area: AREAS[order.areaId].name,
+                            })}
+                          </p>
+                        )}
                       </div>
-                      {caught && <p className="mt-1.5 text-[11px] text-slate-700">{sp.lore}</p>}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             )}
 

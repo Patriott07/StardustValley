@@ -228,6 +228,38 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               {tHud.epicSpotBanner}
             </div>
           )}
+
+          {snap.activeMeteor && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-300/90 bg-white/90 px-3 py-1.5 text-xs text-slate-800 shadow-md">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+              <span className="font-semibold text-amber-800">{tHud.meteorEvent}</span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
+              <span className="text-slate-600">{snap.activeMeteor.areaName}</span>
+              <span className="font-mono-tabular font-semibold text-slate-700">
+                {snap.activeMeteor.distanceMeters}m
+              </span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
+              <span className="font-mono-tabular text-amber-700">
+                {formatTimer(snap.activeMeteor.secondsLeft)}
+              </span>
+            </div>
+          )}
+
+          {snap.activeFrenzy && (
+            <div className="flex items-center gap-2 rounded-xl border border-yellow-300/90 bg-white/90 px-3 py-1.5 text-xs text-slate-800 shadow-md">
+              <Fish className="h-3.5 w-3.5 shrink-0 text-yellow-600" />
+              <span className="font-semibold text-yellow-800">{tHud.frenzyEvent}</span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
+              <span className="text-slate-600">{snap.activeFrenzy.areaName}</span>
+              <span className="font-mono-tabular font-semibold text-slate-700">
+                {snap.activeFrenzy.distanceMeters}m
+              </span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
+              <span className="font-mono-tabular text-yellow-700">
+                {formatTimer(snap.activeFrenzy.secondsLeft)}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="pointer-events-auto flex flex-col items-end gap-2">
@@ -303,6 +335,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   </div>
                   <div className="mt-0.5 text-[11px] font-medium opacity-85 font-mono-tabular">
                     {snap.catchBanner.weightKg} kg · +{snap.catchBanner.coinValue} Coin
+                    {snap.catchBanner.bonusStardust
+                      ? ` · +${snap.catchBanner.bonusStardust} Stardust`
+                      : ''}
                     {snap.catchBanner.isNew ? ' · Baru!' : ''}
                   </div>
                 </div>

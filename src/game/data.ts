@@ -1,5 +1,5 @@
 import { GAME_TEXTS } from './textStore';
-import { AreaId, FishRarity, FishSpecies } from './types';
+import { AreaId, FishRarity, FishSpecies, NpcOrderDefinition } from './types';
 
 export interface AreaDefinition {
   id: AreaId;
@@ -168,3 +168,234 @@ export interface MissionDescriptor {
 }
 
 export const MISSIONS: MissionDescriptor[] = GAME_TEXTS.missions;
+
+type OrderSeed = {
+  id: keyof typeof GAME_TEXTS.npcOrders;
+  areaId: AreaId;
+  pos: { x: number; z: number };
+  rotY: number;
+  isRaftOutpost?: boolean;
+  accentColor: string;
+  shirtHex: number;
+  hatHex: number | null;
+  pantsHex: number;
+  targetSpeciesId: string;
+  targetCount: number;
+  rewardStardust: number;
+  rewardCoins: number;
+};
+
+const ORDER_SEEDS: OrderSeed[] = [
+  // Area 1 (3 NPCs: Coastline, SW Cove, North Lighthouse)
+  {
+    id: 'order_1',
+    areaId: 1,
+    pos: { x: 46, z: 186 },
+    rotY: -0.5,
+    accentColor: '#fb923c',
+    shirtHex: 0xea580c,
+    hatHex: 0xfef3c7,
+    pantsHex: 0x334155,
+    targetSpeciesId: 'kembung_senja',
+    targetCount: 2,
+    rewardStardust: 4,
+    rewardCoins: 20,
+  },
+  {
+    id: 'order_2',
+    areaId: 1,
+    pos: { x: -28, z: 176 },
+    rotY: 0.65,
+    accentColor: '#34d399',
+    shirtHex: 0x059669,
+    hatHex: 0xfde68a,
+    pantsHex: 0x3f3f46,
+    targetSpeciesId: 'baronang_rumput',
+    targetCount: 1,
+    rewardStardust: 5,
+    rewardCoins: 28,
+  },
+  {
+    id: 'order_3',
+    areaId: 1,
+    pos: { x: -8, z: 129 },
+    rotY: -0.25,
+    accentColor: '#f87171',
+    shirtHex: 0xb91c1c,
+    hatHex: 0x1e293b,
+    pantsHex: 0x1e293b,
+    targetSpeciesId: 'kakap_merah_karang',
+    targetCount: 1,
+    rewardStardust: 5,
+    rewardCoins: 30,
+  },
+  // Area 2 (3 NPCs on Wooden Floating Raft Outposts!)
+  {
+    id: 'order_4',
+    areaId: 2,
+    pos: { x: -42, z: 24 },
+    rotY: 0.4,
+    isRaftOutpost: true,
+    accentColor: '#38bdf8',
+    shirtHex: 0x0284c7,
+    hatHex: 0xfef08a,
+    pantsHex: 0x1e293b,
+    targetSpeciesId: 'ikan_terbang_biru',
+    targetCount: 2,
+    rewardStardust: 5,
+    rewardCoins: 25,
+  },
+  {
+    id: 'order_5',
+    areaId: 2,
+    pos: { x: 38, z: -22 },
+    rotY: -0.8,
+    isRaftOutpost: true,
+    accentColor: '#fbbf24',
+    shirtHex: 0xb45309,
+    hatHex: 0x78350f,
+    pantsHex: 0x27272a,
+    targetSpeciesId: 'lentera_laut',
+    targetCount: 1,
+    rewardStardust: 6,
+    rewardCoins: 35,
+  },
+  {
+    id: 'order_6',
+    areaId: 2,
+    pos: { x: -18, z: -68 },
+    rotY: 0.25,
+    isRaftOutpost: true,
+    accentColor: '#c084fc',
+    shirtHex: 0x6d28d9,
+    hatHex: 0xe9d5ff,
+    pantsHex: 0x1e1b4b,
+    targetSpeciesId: 'pari_bintang',
+    targetCount: 1,
+    rewardStardust: 7,
+    rewardCoins: 45,
+  },
+  // Area 3 (3 NPCs: North Lake, South Lake, Cave Mouth)
+  {
+    id: 'order_7',
+    areaId: 3,
+    pos: { x: -118, z: -42 },
+    rotY: -1.1,
+    accentColor: '#4ade80',
+    shirtHex: 0x15803d,
+    hatHex: 0xd97706,
+    pantsHex: 0x292524,
+    targetSpeciesId: 'sepat_rimba',
+    targetCount: 2,
+    rewardStardust: 4,
+    rewardCoins: 22,
+  },
+  {
+    id: 'order_8',
+    areaId: 3,
+    pos: { x: -134, z: 48 },
+    rotY: -1.4,
+    accentColor: '#22d3ee',
+    shirtHex: 0x0e7490,
+    hatHex: null,
+    pantsHex: 0x334155,
+    targetSpeciesId: 'lele_kristal',
+    targetCount: 1,
+    rewardStardust: 5,
+    rewardCoins: 32,
+  },
+  {
+    id: 'order_9',
+    areaId: 3,
+    pos: { x: -136, z: -12 },
+    rotY: 0.55,
+    accentColor: '#f87171',
+    shirtHex: 0x991b1b,
+    hatHex: 0xfbbf24,
+    pantsHex: 0x1c1917,
+    targetSpeciesId: 'arwana_rimba',
+    targetCount: 1,
+    rewardStardust: 7,
+    rewardCoins: 48,
+  },
+  // Area 4 (1 NPC: Northeast Isle beside Trench)
+  {
+    id: 'order_10',
+    areaId: 4,
+    pos: { x: 146, z: -102 },
+    rotY: -0.7,
+    accentColor: '#2dd4bf',
+    shirtHex: 0x0f766e,
+    hatHex: 0x99f6e4,
+    pantsHex: 0x1e293b,
+    targetSpeciesId: 'nautilus_kuno',
+    targetCount: 1,
+    rewardStardust: 6,
+    rewardCoins: 40,
+  },
+  // Area 5 (2 NPCs: South Shore & West Terrace)
+  {
+    id: 'order_11',
+    areaId: 5,
+    pos: { x: 25, z: -103 },
+    rotY: -0.45,
+    accentColor: '#facc15',
+    shirtHex: 0xa16207,
+    hatHex: 0xfef3c7,
+    pantsHex: 0x27272a,
+    targetSpeciesId: 'tuna_emas',
+    targetCount: 1,
+    rewardStardust: 5,
+    rewardCoins: 28,
+  },
+  {
+    id: 'order_12',
+    areaId: 5,
+    pos: { x: -32, z: -138 },
+    rotY: 0.9,
+    accentColor: '#60a5fa',
+    shirtHex: 0x1d4ed8,
+    hatHex: 0xbae6fd,
+    pantsHex: 0x1e293b,
+    targetSpeciesId: 'coelacanth_senja',
+    targetCount: 1,
+    rewardStardust: 8,
+    rewardCoins: 55,
+  },
+];
+
+export const NPC_ORDERS: NpcOrderDefinition[] = ORDER_SEEDS.map((seed) => {
+  const txt = GAME_TEXTS.npcOrders[seed.id];
+  return {
+    ...seed,
+    npcName: txt.npcName,
+    npcRole: txt.npcRole,
+    hintLocation: txt.hintLocation,
+    dialogGreeting: txt.dialogGreeting,
+    dialogHint: txt.dialogHint,
+    dialogComplete: txt.dialogComplete,
+    dialogAfter: txt.dialogAfter,
+  };
+});
+
+export const METEOR_SPOTS: { x: number; z: number; areaId: AreaId }[] = [
+  { x: 6, z: 68, areaId: 2 },
+  { x: -56, z: 8, areaId: 2 },
+  { x: 48, z: -62, areaId: 2 },
+  { x: -18, z: -112, areaId: 2 },
+  { x: -58, z: 122, areaId: 1 },
+  { x: 88, z: 120, areaId: 1 },
+  { x: -72, z: -48, areaId: 3 },
+  { x: 92, z: -18, areaId: 4 },
+];
+
+export const FRENZY_SPOTS: { x: number; z: number; areaId: AreaId; habitat: 'coast' | 'ocean' | 'underwater' }[] = [
+  { x: -8, z: 48, areaId: 2, habitat: 'ocean' },
+  { x: 26, z: 8, areaId: 2, habitat: 'ocean' },
+  { x: -48, z: -32, areaId: 2, habitat: 'ocean' },
+  { x: -6, z: 196, areaId: 1, habitat: 'coast' },
+  { x: 78, z: 158, areaId: 1, habitat: 'coast' },
+  { x: -76, z: 26, areaId: 3, habitat: 'ocean' },
+  { x: 108, z: -72, areaId: 4, habitat: 'underwater' },
+  { x: 42, z: -98, areaId: 5, habitat: 'ocean' },
+];

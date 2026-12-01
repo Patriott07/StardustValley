@@ -340,7 +340,9 @@
     "boat_disembark": "[E] Turun ke Daratan",
     "boat_sailing": "Berlayar (Tahan F untuk Memancing)",
     "boat_board": "[E] Naik Perahu",
-    "boat_locked": "[E] Perahu Terkunci (Minta Kunci ke Walikota)"
+    "boat_locked": "[E] Perahu Terkunci (Minta Kunci ke Walikota)",
+    "npc_order": "Bicara dengan {name} (Pesanan Ikan)",
+    "stardust_meteor": "Ambil Meteor Stardust (+5 Stardust & +15 Coin)"
   },
   "dialogs": {
     "mayor": {
@@ -448,6 +450,121 @@
         "Menjauhlah dari area patroli ini dan kembali ke jalur tangga luar sebelum siklus [[1000 hari]] dimulai!"
       ],
       "choice": "Baik, aku akan mundur sejenak"
+    },
+    "orderActions": {
+      "tradeReady": "Serahkan {fish} ×{count} (+{dust} Stardust, +{coins} Coin)",
+      "tradeMissing": "Butuh {fish} ({have}/{count})",
+      "close": "Nanti saja, aku cari ikannya dulu"
+    }
+  },
+  "npcOrders": {
+    "order_1": {
+      "npcName": "Koki Koko",
+      "npcRole": "Juru Masak Pantai · Area 1 Selatan",
+      "hintLocation": "Pesisir dangkal & tepi pantai Area 1 (Pulau Senja)",
+      "dialogGreeting": "Halo pengembara! Aku sedang menyiapkan sup pantai hangat untuk warga desa, tapi stok [[Kembung Senja]] habis semua.",
+      "dialogHint": "Petunjuk Lokasi: Kau bisa memancing [[Kembung Senja]] tepat di [[pesisir dangkal Area 1]] sekitar pantai selatan atau dermaga desa. Bawakan [[2 ekor]] ya, nanti kuberi [[4 Stardust]] & [[20 Coin]]!",
+      "dialogComplete": "Wah, segar sekali [[Kembung Senja]] tangkapanmu! Ini [[4 Stardust]] dan [[20 Gold Coin]] sebagai ucapan terima kasihku.",
+      "dialogAfter": "Sup ikan desa hari ini harum sekali berkat tangkapanmu! Jangan lupa cek penduduk lain di seluruh kepulauan."
+    },
+    "order_2": {
+      "npcName": "Botanis Elma",
+      "npcRole": "Peneliti Lamun · Area 1 Tanjung Rahasia",
+      "hintLocation": "Perairan berumput laut di pesisir barat daya Area 1",
+      "dialogGreeting": "Hai! Aku sedang mencatat spesies pemakan rumput laut di terumbu karang dangkal Tanjung Rahasia, khususnya [[Baronang Padang Lamun]].",
+      "dialogHint": "Petunjuk Lokasi: Pancinglah di [[pesisir barat daya Area 1]] dekat padang lamun & karang dangkal. Bawakan [[1 ekor]] dan kau akan mendapat [[5 Stardust]] & [[28 Coin]]!",
+      "dialogComplete": "Luar biasa! Sisik [[Baronang Padang Lamun]] ini masih berkilau. Ini imbalan [[5 Stardust]] dan [[28 Coin]] untukmu!",
+      "dialogAfter": "Lihat ke bawah air di sekitar pantai—banyak karang dan penyu mulai sering muncul di perairan dangkal."
+    },
+    "order_3": {
+      "npcName": "Penjaga Menara Tavi",
+      "npcRole": "Pengamat Mercusuar · Area 1 Utara",
+      "hintLocation": "Pesisir berkarang Area 1 dekat Mercusuar & Tebing Timur",
+      "dialogGreeting": "Angin sore dari laut utara membawa aroma karang! Aku butuh [[Kakap Merah Pulau]] untuk jamuan jaga malam di mercusuar.",
+      "dialogHint": "Petunjuk Lokasi: Coba lempar pancing di [[tepi pantai berkarang Area 1]] dekat [[Mercusuar atau Dermaga Barat Laut]]. Imbalannya [[5 Stardust]] & [[30 Coin]]!",
+      "dialogComplete": "Mantap sekali tangkapan [[Kakap Merah Pulau]]-nya! Terima [[5 Stardust]] dan [[30 Gold Coin]] ini ya.",
+      "dialogAfter": "Kalau kau memanjat tangga putar mercusuar hingga lantai 3, kau bisa melihat lautan Area 2 sampai Area 5!"
+    },
+    "order_4": {
+      "npcName": "Periset Karang Mia",
+      "npcRole": "Pos Terapung Barat · Area 2 Lautan Senja",
+      "hintLocation": "Perairan terbuka Lautan Area 2 (memancing dari atas perahu)",
+      "dialogGreeting": "Senang melihat ada perahu mampir ke pos rakit barat! Aku meneliti kawanan [[Ikan Terbang Biru]] yang sering melompati ombak.",
+      "dialogHint": "Petunjuk Lokasi: Kau bisa menangkap [[Ikan Terbang Biru]] langsung dari atas perahu di [[perairan terbuka Lautan Area 2]]. Bawakan [[2 ekor]] untuk [[5 Stardust]] & [[25 Coin]]!",
+      "dialogComplete": "Keren! Dua [[Ikan Terbang Biru]] ini cepat sekali gerakannya. Ini [[5 Stardust]] dan [[25 Coin]] untuk perjalananmu!",
+      "dialogAfter": "Perhatikan langit & permukaan laut Area 2—kadang [[Meteor Stardust]] jatuh atau [[Golden Fish Frenzy]] muncul memicu pusaran emas!"
+    },
+    "order_5": {
+      "npcName": "Pelaut Tua Dario",
+      "npcRole": "Pos Mercu Laut · Area 2 Timur",
+      "hintLocation": "Area 2 Lautan Terbuka dekat perahu tanpa awak & pusaran cahaya",
+      "dialogGreeting": "Ahoy, pelaut muda! Di sekitar perahu-perahu kosong Area 2 sering berenang [[Ikan Lentera Laut]] yang tubuhnya berpendar hangat.",
+      "dialogHint": "Petunjuk Lokasi: Berlayarlah di [[Lautan Terbuka Area 2]], terutama di dekat [[pusaran emas / perahu tanpa awak]]. Aku menukar 1 ekor dengan [[6 Stardust]] & [[35 Coin]]!",
+      "dialogComplete": "Aha! Cahaya [[Ikan Lentera Laut]] ini benar-benar menenangkan! Ambillah [[6 Stardust]] dan [[35 Gold Coin]] ini.",
+      "dialogAfter": "Di dasar laut Area 2 sekarang terhampar karang warna-warni, penyu laut, dan pari manta yang berenang bebas."
+    },
+    "order_6": {
+      "npcName": "Astronom Nala",
+      "npcRole": "Pos Bintang Utara · Area 2",
+      "hintLocation": "Titik pusaran cahaya / Golden Frenzy di Lautan Area 2 (butuh Joran lebih tangguh)",
+      "dialogGreeting": "Aku sedang memetakan konstelasi dari tengah lautan, dan aku mencari ikan langka berbintik bintang: [[Pari Bintang Senja]].",
+      "dialogHint": "Petunjuk Lokasi: Pancinglah di [[titik pusaran berkilau Lautan Area 2]] dengan [[Joran yang sudah di-upgrade di Market]]. Aku siapkan [[7 Stardust]] & [[45 Coin]] untuk 1 ekor!",
+      "dialogComplete": "Sungguh menakjubkan—bintik di sayap [[Pari Bintang Senja]] ini berkilau persis seperti debu bintang! Ini [[7 Stardust]] & [[45 Coin]]!",
+      "dialogAfter": "Semoga cahaya bintang selalu memandu perahumu menuju 100 Stardust!"
+    },
+    "order_7": {
+      "npcName": "Pemancing Danau Mira",
+      "npcRole": "Tepi Danau Pinus Utara · Area 3",
+      "hintLocation": "Danau Pinus Utara di sebelah timur laut hutan Area 3",
+      "dialogGreeting": "Suasana hutan pinus di sini damai sekali ya! Aku butuh [[2 ekor Sepat Daun Pinus]] sebagai umpan penelitian air tawar.",
+      "dialogHint": "Petunjuk Lokasi: Berdirilah di tepi [[Danau Pinus Utara (Area 3)]] tepat di sebelahku lalu tekan [[F]]. Imbalannya [[4 Stardust]] & [[22 Coin]]!",
+      "dialogComplete": "Pas sekali! Dua [[Sepat Daun Pinus]] yang masih segar. Ini [[4 Stardust]] dan [[22 Gold Coin]] untukmu!",
+      "dialogAfter": "Ada satu danau lagi di sisi selatan Pulau Rimba—kedua danau menyimpan jenis ikan air tawar yang berbeda."
+    },
+    "order_8": {
+      "npcName": "Penjaga Danau Bara",
+      "npcRole": "Danau Kristal Selatan · Area 3",
+      "hintLocation": "Danau Kristal Selatan atau Danau Pinus Area 3",
+      "dialogGreeting": "Pernah melihat kumis ikan yang menyala redup di tepi danau hutan? Aku sedang mencari [[Lele Kristal Goa]]!",
+      "dialogHint": "Petunjuk Lokasi: Pancing di [[Danau Kristal Selatan (Area 3)]] tepat di depanmu ini. Bawakan 1 ekor untuk hadiah [[5 Stardust]] & [[32 Coin]]!",
+      "dialogComplete": "Berhasil! Kumis [[Lele Kristal Goa]] ini bercahaya indah sekali. Terima [[5 Stardust]] dan [[32 Gold Coin]] ini!",
+      "dialogAfter": "Kalau kau berani masuk ke dalam Goa di tengah hutan, panjatlah jembatan kayunya atau turun ke jurang kristal terdalam."
+    },
+    "order_9": {
+      "npcName": "Penambang Goa Darian",
+      "npcRole": "Mulut Goa Rimba · Area 3",
+      "hintLocation": "Kedua danau hutan di Area 3 (gunakan Joran yang sudah di-upgrade)",
+      "dialogGreeting": "Habis menambang emas di goa, aku ingin melihat sisik merah legenda hutan: [[Arwana Penjaga Danau]].",
+      "dialogHint": "Petunjuk Lokasi: Ikan epik ini berenang di [[Danau Pinus Utara atau Danau Kristal Selatan (Area 3)]]; pastikan [[Joran-mu sudah di-upgrade di Market]]. Hadiahnya [[7 Stardust]] & [[48 Coin]]!",
+      "dialogComplete": "Wah, [[Arwana Penjaga Danau]] asli! Sisiknya semerah retakan Pohon Agung. Ini [[7 Stardust]] & [[48 Gold Coin]] buatmu!",
+      "dialogAfter": "Dengan kekuatan joranmu sekarang, hampir tak ada ikan danau yang bisa lolos."
+    },
+    "order_10": {
+      "npcName": "Peneliti Palung Nira",
+      "npcRole": "Pulau Timur Laut · Area 4",
+      "hintLocation": "Perairan & atas retakan dasar laut Area 4 (dari pulau atau perahu)",
+      "dialogGreeting": "Retakan bawah laut di sisi selatan pulau ini menyimpan fosil hidup! Aku mencari cangkang [[Nautilus Reruntuhan]].",
+      "dialogHint": "Petunjuk Lokasi: Pancinglah tepat di [[perairan Area 4 atau di atas Retakan Bawah Laut]] dari tepi pulau maupun perahu. Imbalannya [[6 Stardust]] & [[40 Coin]]!",
+      "dialogComplete": "Ukiran doa pada cangkang [[Nautilus Reruntuhan]] ini sangat terawat! Terimalah [[6 Stardust]] & [[40 Gold Coin]]!",
+      "dialogAfter": "Jangan lupa menyelam dengan Alat Selam untuk mencari peti harta dan Paper Suci di kuil tenggelam."
+    },
+    "order_11": {
+      "npcName": "Pengrajin Jaring Kael",
+      "npcRole": "Pesisir Selatan · Area 5",
+      "hintLocation": "Lautan terbuka Area 2 atau perairan di sekitar Area 5",
+      "dialogGreeting": "Aku merajut jaring upacara untuk para peziarah Pohon Agung, dan butuh sisik kuat dari [[Tuna Cahaya Emas]].",
+      "dialogHint": "Petunjuk Lokasi: Berlayarlah ke [[Lautan Terbuka Area 2]] atau pancing dari [[perahu di perairan sekitar Area 5]]. Aku tukar 1 ekor dengan [[5 Stardust]] & [[28 Coin]]!",
+      "dialogComplete": "Sisik keemasan [[Tuna Cahaya Emas]] ini cocok sekali untuk tenun jaring kami! Ini [[5 Stardust]] & [[28 Coin]]!",
+      "dialogAfter": "Kalau ingin naik ke puncak Pohon Agung, hindari pengawal patroli dengan mengambil celah barat."
+    },
+    "order_12": {
+      "npcName": "Tetua Akar Yuna",
+      "npcRole": "Teras Barat · Area 5 Pulau Pohon Agung",
+      "hintLocation": "Perairan Retakan Bawah Laut Area 4 (butuh Joran yang sudah di-upgrade)",
+      "dialogGreeting": "Pengembara muda, sebelum doa dipanjatkan, aku ingin menyaksikan kembali [[Coelacanth Fosil Hidup]] dari zaman siklus terdahulu.",
+      "dialogHint": "Petunjuk Lokasi: Pancinglah di [[perairan Retakan Bawah Laut Area 4]] menggunakan [[Joran yang sudah di-upgrade di Market]]. Kuimbal [[8 Stardust]] & [[55 Coin]]!",
+      "dialogComplete": "Sungguh luar biasa... [[Coelacanth Fosil Hidup]] dari dasar palung Area 4! Terimalah [[8 Stardust]] dan [[55 Coin]] ini sebagai berkah perjalananmu.",
+      "dialogAfter": "Cahaya Stardust kini makin mendekati 100. Aktifkan tiga Segel Akar di tebing barat saat kau siap!"
     }
   },
   "storyMonologues": {
@@ -611,11 +728,17 @@
     "prospectFound": "+3 Stardust · Menemukan Tebing Prospect Area 1!",
     "lighthouseFound": "+3 Stardust · Menemukan Refuge Mercusuar Lantai 3!",
     "caveTreasureProgress": "Emas Goa ({count}/5) · +8 Coin",
-    "caveTreasureComplete": "5/5 Emas Goa Terkumpul (+8 Coin)! Temui Kaelen di Kamp Bandit."
+    "caveTreasureComplete": "5/5 Emas Goa Terkumpul (+8 Coin)! Temui Kaelen di Kamp Bandit.",
+    "meteorSpawned": "Meteor Stardust jatuh di {area}! Ikuti pilar cahaya emas & ambil dengan [E].",
+    "meteorCollected": "Meteor Stardust diambil! +5 Stardust · +15 Gold Coin",
+    "frenzySpawned": "Golden Fish Frenzy muncul di {area}! 2x Coin & +2 Stardust per tangkapan!",
+    "orderCompleted": "Pesanan {npc} selesai! +{dust} Stardust · +{coins} Coin",
+    "speciesMilestone": "Koleksi {count} Spesies Ikan! Bonus +3 Stardust"
   },
   "zones": {
     "lakeFish": "Hold. Memancing di {name}",
     "oceanEpic": "Hold. Titik Ikan Epik Lautan!",
+    "goldenFrenzy": "Hold. Golden Fish Frenzy! (2x Coin · +2 Dust)",
     "aboveTrench": "Hold. Memancing di Atas Retakan Area 4",
     "oceanArea2": "Hold. Memancing di Lautan Area 2",
     "coastArea1": "Hold. Pancing Pesisir Pulau Senja",
@@ -640,6 +763,8 @@
       "pauseTitle": "Menu Pause [Esc]",
       "lowOxygenAlert": "Oksigen Menipis! Naik atau Cari Gelembung",
       "traumaAlert": "Trauma Lautan — Butuh Alat Menyelam",
+      "meteorEvent": "Meteor Stardust",
+      "frenzyEvent": "Golden Fish Frenzy",
       "fishing": {
         "charging": "Tahan [F] isi kekuatan lemparan...",
         "chargingPower": "Kekuatan",
@@ -795,12 +920,19 @@
         "title": "Peta Kepulauan, Buku Ikan & Jurnal [Q]",
         "tabMap": "Peta 5 Area",
         "tabFish": "Buku Ikan ({caught}/{total})",
+        "tabOrders": "Pesanan NPC ({done}/12)",
         "tabLore": "Kisah & Eksplorasi",
         "compassNorth": "Utara: Pohon Agung",
         "activeArea": "Area Aktif",
         "beatInfo": "Intensitas Beat Area: {beat}/5 · Shift+1..5 Teleport",
         "uncaught": "??? (Belum Tertangkap)",
         "fishMeta": "Habitat: {habitat} · Nilai: {coins} Coin",
+        "milestoneProgress": "Bonus Koleksi: +3 Stardust tiap 5 spesies baru (Berikutnya: {caught}/{next} spesies)",
+        "ordersIntro": "12 warga di seluruh kepulauan siap menukar ikan tangkapanmu dengan Stardust & Gold Coin. Temui mereka langsung untuk mendengar petunjuk lokasi ikannya!",
+        "orderDoneBadge": "Selesai",
+        "orderReadyBadge": "Siap Diserahkan!",
+        "orderUndiscovered": "Belum Ditemui · Jelajahi {area} untuk mengetahui pesanan & petunjuk lokasinya.",
+        "orderHintLabel": "Petunjuk Lokasi:",
         "loreStoryTitle": "Kisah Andy & Claire:",
         "loreStoryBody": "Saat sedang piknik di tengah laut, badai tiba-tiba menghantam perahu mereka. Andy terbangun di Pantai Pulau Senja pada hari ke-995 dari siklus 1000 hari Pohon Agung.",
         "loreExploreTitle": "Temuan Eksplorasi Opsional:",

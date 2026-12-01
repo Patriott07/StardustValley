@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NPC_ORDERS } from './data';
 import { GAME_TEXTS, formatText } from './textStore';
 import { AreaId, ChestRarity } from './types';
 import {
@@ -32,6 +33,8 @@ export interface InteractableItem {
     | 'npc_market'
     | 'npc_bandit'
     | 'npc_guardian'
+    | 'npc_order'
+    | 'stardust_meteor'
     | 'boat_dock'
     | 'ghost_boat'
     | 'cave_treasure'
@@ -47,6 +50,7 @@ export interface InteractableItem {
   mesh: THREE.Object3D;
   collected?: boolean;
   index?: number;
+  orderId?: string;
   rarity?: ChestRarity;
   chestVisuals?: ChestVisualRefs;
 }
@@ -126,7 +130,8 @@ export interface SeaCreature {
   radius: number;
   speed: number;
   phase: number;
-  kind: 'dolphin' | 'manta' | 'jelly';
+  kind: 'dolphin' | 'manta' | 'jelly' | 'turtle';
+  limbs?: THREE.Object3D[];
 }
 
 // 2.5x scaled coordinates matching the 5-dot archipelago sketch
@@ -370,6 +375,16 @@ export function getStructureFloorY(x: number, z: number, curY: number): number |
   // 3. Area 3 East Pier (-75.5..-59.5, 10)
   if (x >= -75.5 && x <= -59.5 && z >= 7.8 && z <= 12.2) {
     return 0.98;
+  }
+  // 3B. Area 2 Floating Wooden Outpost Rafts (for scattered sea NPCs)
+  for (const order of NPC_ORDERS) {
+    if (
+      order.isRaftOutpost &&
+      Math.abs(x - order.pos.x) <= 3.1 &&
+      Math.abs(z - order.pos.z) <= 3.1
+    ) {
+      return 0.58;
+    }
   }
 
   // 4. Area 3 Cave Multi-Tier Canopy Skybridges & Climbing Ramps (+8m & +14.5m above the -17m Abyss!)
@@ -691,6 +706,19 @@ export interface WorldHandles {
   waterfallSplash: THREE.Mesh;
   underwaterCrackLights: THREE.PointLight[];
   bubbleParticles: THREE.InstancedMesh;
+  meteorVisual: {
+    group: THREE.Group;
+    crystal: THREE.Mesh;
+    ring: THREE.Mesh;
+    beam: THREE.Mesh;
+    interactable: InteractableItem;
+  };
+  frenzyVisual: {
+    group: THREE.Group;
+    outerRing: THREE.Mesh;
+    innerRing: THREE.Mesh;
+    motes: THREE.Group;
+  };
   cameraOccluders: THREE.Object3D[];
   caveOccluders: THREE.Object3D[];
   sunLight: THREE.DirectionalLight;
@@ -3271,57 +3299,148 @@ export function buildArchipelagoWorld(
   bushes.computeBoundingSphere();
   root.add(bushes);
 
-  // 5. Lush Underwater Ecosystem: Giant Kelp Stalks (85) + Colorful Coral Reefs & Sea Crystals (90)
+  // 5. Lush Archipelago-Wide Underwater Ecosystems: Kelp Forests, Coral Reefs & Seabed Boulders across ALL 5 Areas!
   const kelpGeo = track(new THREE.CylinderGeometry(0.14, 0.28, 7.2, 5));
   kelpGeo.translate(0, 3.6, 0);
   const kelpMat = track(
     new THREE.MeshStandardMaterial({ color: '#1b6b5a', emissive: '#0f3d33', roughness: 0.7 })
   );
   applySwayShader(kelpMat, 0.16, 1.45, 0.2);
-  const kelpMesh = new THREE.InstancedMesh(kelpGeo, kelpMat, 85);
-  for (let i = 0; i < 85; i++) {
-    const a = i * 2.399;
-    const r = 10 + ((i * 17) % 62);
-    const kx = TRENCH_CENTER.x + Math.cos(a) * r;
-    const kz = TRENCH_CENTER.y + Math.sin(a) * r;
-    const ky = getTerrainHeight(kx, kz);
-    if (ky > -4.0) continue;
-    dummy.position.set(kx, ky, kz);
-    dummy.rotation.set(Math.sin(i) * 0.08, i, Math.cos(i) * 0.08);
-    dummy.scale.setScalar(0.7 + (i % 5) * 0.28);
+
+  const kelpSpots: { x: number; y: number; z: number; scale: number }[] = [];
+  const kelpClusters: { x: number; z: number; rMin: number; rMax: number; count: number; minDepth: number }[] = [
+    { x: TRENCH_CENTER.x, z: TRENCH_CENTER.y, rMin: 10, rMax: 64, count: 90, minDepth: -4.0 },
+    { x: 30, z: 215, rMin: 6, rMax: 32, count: 28, minDepth: -1.8 }, // Area 1 South reef
+    { x: -38, z: 196, rMin: 5, rMax: 26, count: 22, minDepth: -1.8 }, // Area 1 SW Finger reef
+    { x: 88, z: 142, rMin: 6, rMax: 28, count: 22, minDepth: -1.8 }, // Area 1 East channel
+    { x: -25, z: 55, rMin: 8, rMax: 44, count: 36, minDepth: -2.2 }, // Area 2 South channel
+    { x: 25, z: -20, rMin: 8, rMax: 52, count: 38, minDepth: -2.2 }, // Area 2 East sea-stacks
+    { x: -55, z: -38, rMin: 8, rMax: 42, count: 30, minDepth: -2.2 }, // Area 2 West channel
+    { x: -64, z: 8, rMin: 6, rMax: 26, count: 22, minDepth: -1.9 }, // Area 3 East shore
+    { x: -140, z: -45, rMin: 3, rMax: 15, count: 18, minDepth: -1.1 }, // Area 3 North Lake
+    { x: -156, z: 45, rMin: 3, rMax: 14, count: 16, minDepth: -1.1 }, // Area 3 South Lake
+    { x: 10, z: -96, rMin: 14, rMax: 48, count: 30, minDepth: -2.2 }, // Area 5 Cove
+  ];
+  let seedCounter = 0;
+  for (const cl of kelpClusters) {
+    for (let i = 0; i < cl.count; i++) {
+      seedCounter++;
+      const a = seedCounter * 2.39996;
+      const r = cl.rMin + ((seedCounter * 17) % Math.max(4, cl.rMax - cl.rMin));
+      const kx = cl.x + Math.cos(a) * r;
+      const kz = cl.z + Math.sin(a) * r;
+      const ky = getTerrainHeight(kx, kz);
+      if (ky > cl.minDepth) continue;
+      kelpSpots.push({ x: kx, y: ky, z: kz, scale: 0.65 + (seedCounter % 5) * 0.22 });
+    }
+  }
+  const kelpMesh = new THREE.InstancedMesh(kelpGeo, kelpMat, Math.max(1, kelpSpots.length));
+  kelpSpots.forEach((ks, i) => {
+    dummy.position.set(ks.x, ks.y, ks.z);
+    dummy.rotation.set(Math.sin(i) * 0.08, i * 0.7, Math.cos(i) * 0.08);
+    dummy.scale.setScalar(ks.scale);
     dummy.updateMatrix();
     kelpMesh.setMatrixAt(i, dummy.matrix);
-  }
+  });
   kelpMesh.instanceMatrix.needsUpdate = true;
   kelpMesh.computeBoundingSphere();
   root.add(kelpMesh);
 
-  // Colorful Underwater Coral Clusters across seabed & Area 4 Trench
+  // Colorful Underwater Coral Clusters across ALL archipelago reefs, sea stacks & Area 4 Trench
   const coralGeo = track(new THREE.DodecahedronGeometry(0.95, 0));
   const coralMat = track(
     new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, flatShading: true })
   );
-  const coralMesh = new THREE.InstancedMesh(coralGeo, coralMat, 90);
   const coralPalette = ['#fb7185', '#f472b6', '#2dd4bf', '#fbbf24', '#c084fc', '#fb923c'];
+  const coralSpots: { x: number; y: number; z: number; sx: number; sy: number; sz: number; idx: number }[] = [];
+  const coralClusters: { x: number; z: number; rMin: number; rMax: number; count: number; maxTerrainY: number }[] = [
+    { x: TRENCH_CENTER.x, z: TRENCH_CENTER.y, rMin: 12, rMax: 62, count: 90, maxTerrainY: -3.0 },
+    { x: 26, z: 214, rMin: 4, rMax: 28, count: 24, maxTerrainY: -1.0 },
+    { x: -42, z: 194, rMin: 4, rMax: 22, count: 20, maxTerrainY: -1.0 },
+    { x: -24, z: 78, rMin: 5, rMax: 26, count: 18, maxTerrainY: -1.2 },
+    { x: -68, z: 72, rMin: 6, rMax: 18, count: 14, maxTerrainY: -1.4 }, // Sea Stack SW reef
+    { x: 76, z: 36, rMin: 6, rMax: 18, count: 14, maxTerrainY: -1.4 }, // Sea Stack E reef
+    { x: -42, z: 24, rMin: 5, rMax: 22, count: 18, maxTerrainY: -1.4 }, // Outpost raft reef
+    { x: 38, z: -22, rMin: 5, rMax: 22, count: 18, maxTerrainY: -1.4 }, // Outpost raft reef
+    { x: -18, z: -68, rMin: 5, rMax: 22, count: 18, maxTerrainY: -1.4 }, // Outpost raft reef
+    { x: 62, z: -108, rMin: 6, rMax: 18, count: 14, maxTerrainY: -1.4 },
+    { x: -66, z: 14, rMin: 5, rMax: 24, count: 20, maxTerrainY: -1.2 }, // Area 3 East reef
+    { x: -140, z: -45, rMin: 4, rMax: 14, count: 12, maxTerrainY: -0.5 }, // Area 3 North Lake
+    { x: -156, z: 45, rMin: 4, rMax: 13, count: 12, maxTerrainY: -0.5 }, // Area 3 South Lake
+    { x: 20, z: -96, rMin: 8, rMax: 34, count: 24, maxTerrainY: -1.2 }, // Area 5 Cove
+  ];
+  let coralSeed = 0;
+  for (const cc of coralClusters) {
+    for (let i = 0; i < cc.count; i++) {
+      coralSeed++;
+      const a = coralSeed * 2.13;
+      const r = cc.rMin + ((coralSeed * 19) % Math.max(3, cc.rMax - cc.rMin));
+      const cx = cc.x + Math.cos(a) * r;
+      const cz = cc.z + Math.sin(a) * r;
+      const cy = getTerrainHeight(cx, cz);
+      if (cy > cc.maxTerrainY) continue;
+      coralSpots.push({
+        x: cx,
+        y: cy + 0.35,
+        z: cz,
+        sx: 0.75 + (coralSeed % 3) * 0.4,
+        sy: 0.65 + (coralSeed % 4) * 0.42,
+        sz: 0.75 + (coralSeed % 3) * 0.4,
+        idx: coralSeed,
+      });
+    }
+  }
+  const coralMesh = new THREE.InstancedMesh(coralGeo, coralMat, Math.max(1, coralSpots.length));
   const coralTint = new THREE.Color();
-  for (let i = 0; i < 90; i++) {
-    const a = i * 2.13;
-    const r = 14 + ((i * 23) % 60);
-    const cx = TRENCH_CENTER.x + Math.cos(a) * r;
-    const cz = TRENCH_CENTER.y + Math.sin(a) * r;
-    const cy = getTerrainHeight(cx, cz);
-    dummy.position.set(cx, cy + 0.35, cz);
-    dummy.rotation.set(i * 0.4, i * 0.9, 0);
-    dummy.scale.set(0.8 + (i % 3) * 0.45, 0.7 + (i % 4) * 0.45, 0.8 + (i % 3) * 0.45);
+  coralSpots.forEach((cs, i) => {
+    dummy.position.set(cs.x, cs.y, cs.z);
+    dummy.rotation.set(cs.idx * 0.4, cs.idx * 0.9, 0);
+    dummy.scale.set(cs.sx, cs.sy, cs.sz);
     dummy.updateMatrix();
     coralMesh.setMatrixAt(i, dummy.matrix);
-    coralTint.set(coralPalette[i % coralPalette.length]);
+    coralTint.set(coralPalette[cs.idx % coralPalette.length]);
     coralMesh.setColorAt(i, coralTint);
-  }
+  });
   coralMesh.instanceMatrix.needsUpdate = true;
   if (coralMesh.instanceColor) coralMesh.instanceColor.needsUpdate = true;
   coralMesh.computeBoundingSphere();
   root.add(coralMesh);
+
+  // Submerged Seabed Boulders across ALL archipelago waters & Area 3 lakes
+  const seabedRockGeo = track(new THREE.DodecahedronGeometry(1.25, 0));
+  const seabedRockMat = track(
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, flatShading: true })
+  );
+  const seabedRockSpots: { x: number; y: number; z: number; idx: number }[] = [];
+  const seabedRockPalette = ['#57534e', '#475569', '#3f625c', '#64748b'];
+  for (let i = 0; i < 160; i++) {
+    const a = i * 2.39996;
+    const r = 18 + Math.sqrt((i + 1) / 160) * 195;
+    const rx = -10 + Math.cos(a) * r;
+    const rz = 20 + Math.sin(a) * r;
+    const ry = getTerrainHeight(rx, rz);
+    if (ry > -1.8) continue;
+    seabedRockSpots.push({ x: rx, y: ry + 0.15, z: rz, idx: i });
+  }
+  const seabedRocks = new THREE.InstancedMesh(
+    seabedRockGeo,
+    seabedRockMat,
+    Math.max(1, seabedRockSpots.length)
+  );
+  const sbColor = new THREE.Color();
+  seabedRockSpots.forEach((sr, i) => {
+    dummy.position.set(sr.x, sr.y, sr.z);
+    dummy.rotation.set(sr.idx * 0.5, sr.idx * 1.1, 0);
+    dummy.scale.set(1.1 + (sr.idx % 3) * 0.45, 0.65 + (sr.idx % 2) * 0.35, 1.1 + (sr.idx % 4) * 0.35);
+    dummy.updateMatrix();
+    seabedRocks.setMatrixAt(i, dummy.matrix);
+    sbColor.set(seabedRockPalette[sr.idx % seabedRockPalette.length]);
+    seabedRocks.setColorAt(i, sbColor);
+  });
+  seabedRocks.instanceMatrix.needsUpdate = true;
+  if (seabedRocks.instanceColor) seabedRocks.instanceColor.needsUpdate = true;
+  seabedRocks.computeBoundingSphere();
+  root.add(seabedRocks);
 
   // --- VFX: Thin Flowing Wind Wisps ---
   const windWisps: WindWisp[] = [];
@@ -3429,27 +3548,47 @@ export function buildArchipelagoWorld(
   const fishMats = fishPalette.map((hex) =>
     track(new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.22 }))
   );
-  for (let i = 0; i < 72; i++) {
+  const fishZoneCenters = [
+    { x: 25, z: 212, depth: -0.7 }, // Area 1 South beach
+    { x: -34, z: 194, depth: -0.9 }, // Area 1 SW Finger
+    { x: 84, z: 140, depth: -1.1 }, // Area 1 East shore
+    { x: -20, z: 54, depth: -1.5 }, // Area 2 South channel
+    { x: 32, z: -12, depth: -1.7 }, // Area 2 Mid ocean
+    { x: -48, z: -36, depth: -1.6 }, // Area 2 West channel
+    { x: -64, z: 10, depth: -1.1 }, // Area 3 East Pier
+    { x: -140, z: -45, depth: 0.1 }, // Area 3 North Lake (surface-visible!)
+    { x: -156, z: 45, depth: 0.1 }, // Area 3 South Lake
+    { x: 18, z: -92, depth: -1.2 }, // Area 5 South cove
+  ];
+  for (let i = 0; i < 126; i++) {
     const fg = new THREE.Group();
     const fBody = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 5), fishMats[i % fishMats.length]);
     fBody.rotation.x = Math.PI / 2;
     fg.add(fBody);
     root.add(fg);
-    const zone =
-      i < 16
-        ? { x: 25, z: 212, depth: -0.6 }
-        : i < 30
-          ? { x: -20, z: 30, depth: -1.8 }
-          : { x: 120 + ((i % 5) - 2) * 16, z: -45 + ((i % 4) - 1.5) * 15, depth: -5.5 - (i % 6) * 3.2 };
-    fishSchools.push({
-      group: fg,
-      cx: zone.x + ((i * 7) % 16) - 8,
-      cz: zone.z + ((i * 11) % 16) - 8,
-      cy: zone.depth,
-      radius: 3.5 + (i % 4) * 1.8,
-      speed: 0.8 + (i % 3) * 0.32,
-      phase: i * 0.7,
-    });
+    if (i < 84) {
+      const zone = fishZoneCenters[i % fishZoneCenters.length];
+      fishSchools.push({
+        group: fg,
+        cx: zone.x + ((i * 7) % 14) - 7,
+        cz: zone.z + ((i * 11) % 14) - 7,
+        cy: zone.depth,
+        radius: 3.2 + (i % 4) * 1.6,
+        speed: 0.8 + (i % 3) * 0.3,
+        phase: i * 0.7,
+      });
+    } else {
+      const k = i - 84;
+      fishSchools.push({
+        group: fg,
+        cx: 120 + ((k % 5) - 2) * 16 + ((k * 7) % 12) - 6,
+        cz: -45 + ((k % 4) - 1.5) * 15 + ((k * 11) % 12) - 6,
+        cy: -5.5 - (k % 6) * 3.0,
+        radius: 3.5 + (k % 4) * 1.8,
+        speed: 0.8 + (k % 3) * 0.32,
+        phase: i * 0.7,
+      });
+    }
   }
 
   const smokePuffs: { mesh: THREE.Mesh; bx: number; by: number; bz: number; phase: number }[] = [];
@@ -3573,12 +3712,17 @@ export function buildArchipelagoWorld(
     });
   });
 
-  // Underwater Manta Rays & Glowing Jellyfish in Area 4 Deep Trench
+  // Manta Rays across Area 2 Open Ocean, Area 5 Cove & Area 4 Deep Trench
   [
     [108, -32, -12],
     [132, -52, -16],
     [118, -64, -10],
     [98, -48, -19],
+    [-26, 12, -3.2], // Area 2 West Channel
+    [42, -30, -3.6], // Area 2 East Channel
+    [-54, -52, -3.4], // Area 2 NW Sea
+    [24, -84, -3.0], // Area 5 South Cove
+    [68, 52, -3.1], // Area 1-2 Strait
   ].forEach(([cx, cz, baseY], i) => {
     const mg = new THREE.Group();
     const wing = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 1.7), mantaMat);
@@ -3592,10 +3736,74 @@ export function buildArchipelagoWorld(
       cx,
       cz,
       baseY,
-      radius: 14 + i * 3,
-      speed: 0.42 + (i % 2) * 0.14,
+      radius: 13 + (i % 4) * 3,
+      speed: 0.4 + (i % 2) * 0.14,
       phase: i * 1.8,
       kind: 'manta',
+    });
+  });
+
+  // Composite Articulated Sea Turtles swimming across ALL archipelago coasts & channels!
+  const turtleShellMat = track(
+    new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.58, flatShading: true })
+  );
+  const turtleRimMat = track(
+    new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.65 })
+  );
+  const turtleSkinMat = track(
+    new THREE.MeshStandardMaterial({ color: '#4d7c0f', roughness: 0.72 })
+  );
+  [
+    [34, 212, -1.2],
+    [-40, 192, -1.4],
+    [82, 148, -1.6],
+    [-46, 48, -2.0],
+    [56, 26, -2.2],
+    [-16, -24, -2.4],
+    [-70, -18, -1.5],
+    [12, -92, -1.5],
+    [138, -32, -5.0],
+    [-42, -74, -2.2],
+  ].forEach(([cx, cz, baseY], i) => {
+    const tg = new THREE.Group();
+    const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.68, 1), turtleShellMat);
+    shell.scale.set(1.05, 0.44, 1.32);
+    shell.position.y = 0.12;
+    const plastron = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.62, 0.14, 8), turtleRimMat);
+    plastron.scale.set(1.02, 1, 1.28);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 7, 7), turtleSkinMat);
+    head.position.set(0, 0.08, 0.92);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 4), turtleSkinMat);
+    tail.rotation.x = -Math.PI / 2;
+    tail.position.set(0, 0.02, -0.92);
+
+    const makeFlipper = (px: number, pz: number, w: number, l: number) => {
+      const piv = new THREE.Group();
+      piv.position.set(px, 0.02, pz);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(w, 0.07, l), turtleSkinMat);
+      blade.position.x = px > 0 ? w * 0.45 : -w * 0.45;
+      piv.add(blade);
+      tg.add(piv);
+      return piv;
+    };
+    const flL = makeFlipper(-0.56, 0.42, 0.68, 0.3);
+    const flR = makeFlipper(0.56, 0.42, 0.68, 0.3);
+    const blL = makeFlipper(-0.46, -0.52, 0.42, 0.24);
+    const blR = makeFlipper(0.46, -0.52, 0.42, 0.24);
+
+    tg.add(shell, plastron, head, tail);
+    tg.scale.setScalar(1.15);
+    root.add(tg);
+    seaCreatures.push({
+      group: tg,
+      cx,
+      cz,
+      baseY,
+      radius: 9 + (i % 3) * 3.5,
+      speed: 0.34 + (i % 3) * 0.08,
+      phase: i * 1.4,
+      kind: 'turtle',
+      limbs: [flL, flR, blL, blR],
     });
   });
 
@@ -3886,6 +4094,66 @@ export function buildArchipelagoWorld(
       rot,
       idx * 1.4
     );
+  });
+
+  // 12 Scattered Archipelago Fish-Order Sub-Mission NPCs (+ 3 Wooden Floating Outpost Rafts in Area 2!)
+  NPC_ORDERS.forEach((order, idx) => {
+    let npcY = getTerrainHeight(order.pos.x, order.pos.z);
+    if (order.isRaftOutpost) {
+      npcY = 0.58;
+      const raft = new THREE.Group();
+      raft.position.set(order.pos.x, 0, order.pos.z);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.45, 6.4), woodMat);
+      deck.position.y = 0.36;
+      deck.receiveShadow = true;
+      raft.add(deck);
+
+      for (const sx of [-2.8, 2.8]) {
+        for (const sz of [-2.8, 2.8]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.8, 6), darkWoodMat);
+          post.position.set(sx, 0.45, sz);
+          raft.add(post);
+        }
+      }
+      const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 2.8, 6), darkWoodMat);
+      lanternPost.position.set(-2.2, 1.75, -2.2);
+      const lanternOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), warmGlowMat);
+      lanternOrb.position.set(-2.2, 3.25, -2.2);
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 0.9), darkWoodMat);
+      crate.position.set(2.0, 0.95, -1.8);
+      raft.add(lanternPost, lanternOrb, crate);
+      root.add(raft);
+
+      solidColliders.push({
+        kind: 'box',
+        x: order.pos.x,
+        z: order.pos.z,
+        halfW: 3.1,
+        halfD: 3.1,
+        rotY: 0,
+        boatSolid: true,
+      });
+    }
+
+    const accentNum = parseInt(order.accentColor.replace('#', ''), 16) || 0xfbbf24;
+    const npcGroup = buildNpc(skinMat, order.shirtHex, order.hatHex, accentNum);
+    addLivingNpc(
+      order.id,
+      'npc_order',
+      formatText(GAME_TEXTS.interactables.npc_order, { name: order.npcName }),
+      order.npcName,
+      order.accentColor,
+      new THREE.Vector3(order.pos.x, npcY, order.pos.z),
+      order.isRaftOutpost ? 8.8 : 4.6,
+      npcGroup,
+      order.rotY,
+      idx * 0.9
+    );
+    // Store orderId directly on the registered InteractableItem
+    const registered = interactables[interactables.length - 1];
+    if (registered) {
+      registered.orderId = order.id;
+    }
   });
 
   // Area 5 Patrol & Static Guards (AI chasing/expelling intruders!)
@@ -4472,6 +4740,101 @@ export function buildArchipelagoWorld(
     solidColliders.push({ kind: 'circle', x: lx, z: lz, radius: 0.32, minY: ly - 1, maxY: ly + 4 });
   }
 
+  // --- Pooled Dynamic Ocean Events (Stardust Meteor & Golden Fish Frenzy) ---
+  const meteorGroup = new THREE.Group();
+  meteorGroup.visible = false;
+  const meteorCrystalMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#fde047',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.75,
+      roughness: 0.22,
+    })
+  );
+  const meteorCrystal = new THREE.Mesh(
+    track(new THREE.OctahedronGeometry(0.95, 0)),
+    meteorCrystalMat
+  );
+  meteorCrystal.position.y = 1.45;
+  const meteorRingMat = track(
+    new THREE.MeshBasicMaterial({
+      color: '#fef08a',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    })
+  );
+  const meteorRing = new THREE.Mesh(track(new THREE.RingGeometry(2.4, 3.3, 24)), meteorRingMat);
+  meteorRing.rotation.x = -Math.PI / 2;
+  meteorRing.position.y = 0.24;
+  const meteorBeamMat = track(
+    new THREE.MeshBasicMaterial({
+      color: '#fde68a',
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const meteorBeam = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.55, 1.45, 64, 12, 1, true)),
+    meteorBeamMat
+  );
+  meteorBeam.position.y = 32;
+  const meteorLight = new THREE.PointLight('#fbbf24', 5, 24);
+  meteorLight.position.y = 2.4;
+  meteorGroup.add(meteorCrystal, meteorRing, meteorBeam, meteorLight);
+  root.add(meteorGroup);
+
+  const meteorInteractable: InteractableItem = {
+    id: 'stardust_meteor',
+    type: 'stardust_meteor',
+    label: GAME_TEXTS.interactables.stardust_meteor,
+    position: new THREE.Vector3(0, WATER_Y, 0),
+    radius: 9.2,
+    mesh: meteorGroup,
+    collected: true,
+  };
+  interactables.push(meteorInteractable);
+
+  const frenzyGroup = new THREE.Group();
+  frenzyGroup.visible = false;
+  const frenzyOuterMat = track(
+    new THREE.MeshBasicMaterial({
+      color: '#fbbf24',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    })
+  );
+  const frenzyOuterRing = new THREE.Mesh(
+    track(new THREE.RingGeometry(8.6, 10.2, 32)),
+    frenzyOuterMat
+  );
+  frenzyOuterRing.rotation.x = -Math.PI / 2;
+  frenzyOuterRing.position.y = 0.22;
+  const frenzyInnerRing = new THREE.Mesh(
+    track(new THREE.RingGeometry(4.4, 5.4, 28)),
+    frenzyOuterMat
+  );
+  frenzyInnerRing.rotation.x = -Math.PI / 2;
+  frenzyInnerRing.position.y = 0.25;
+  const frenzyMotes = new THREE.Group();
+  const frenzyMoteGeo = track(new THREE.OctahedronGeometry(0.35, 0));
+  const frenzyMoteMat = track(
+    new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.9 })
+  );
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const m = new THREE.Mesh(frenzyMoteGeo, frenzyMoteMat);
+    m.position.set(Math.cos(a) * 6.8, 1.3 + (i % 2) * 0.6, Math.sin(a) * 6.8);
+    frenzyMotes.add(m);
+  }
+  frenzyGroup.add(frenzyOuterRing, frenzyInnerRing, frenzyMotes);
+  root.add(frenzyGroup);
+
   return {
     root,
     skyMesh,
@@ -4515,6 +4878,19 @@ export function buildArchipelagoWorld(
     waterfallSplash,
     underwaterCrackLights,
     bubbleParticles,
+    meteorVisual: {
+      group: meteorGroup,
+      crystal: meteorCrystal,
+      ring: meteorRing,
+      beam: meteorBeam,
+      interactable: meteorInteractable,
+    },
+    frenzyVisual: {
+      group: frenzyGroup,
+      outerRing: frenzyOuterRing,
+      innerRing: frenzyInnerRing,
+      motes: frenzyMotes,
+    },
     cameraOccluders,
     caveOccluders,
     sunLight,
