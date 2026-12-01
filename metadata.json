@@ -1,0 +1,6 @@
+{
+  "name": "Stardust Island",
+  "description": "Game eksplorasi dan memancing 3D cozy di kepulauan fantasi golden hour—jelajahi 5 area, taklukkan fobia air, dan kumpulkan 100 Stardust untuk menyelamatkan Claire.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

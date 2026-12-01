@@ -1,0 +1,593 @@
+{
+  "meta": {
+    "title": "Stardust Island",
+    "subtitle": "Eksplorasi Kepulauan Fantasi · Cerah Tenang · ~20 Menit",
+    "homeIntro": "Terpisah badai dari Claire, Andy terbangun di pantai Pulau Senja pada hari ke-995. Kumpulkan 100 Stardust dan Paper Suci untuk memanjatkan doa di Pohon Agung.",
+    "defaultWish": "Kembalikan waktu ke sebelum piknik laut itu dimulai, agar Claire selalu selamat."
+  },
+  "areas": {
+    "1": {
+      "name": "Area 1 · Pulau Senja",
+      "subtitle": "Pantai Spawn, Desa & Tebing Prospect",
+      "description": "Pantai kapal karam tempat Andy terbangun. Pedesaan hangat terhampar di depan mata, dengan Tebing Prospect di timur laut dan Pohon Agung bercahaya merah di kejauhan."
+    },
+    "2": {
+      "name": "Area 2 · Lautan Senja",
+      "subtitle": "Perairan Terbuka & Perahu Tanpa Awak",
+      "description": "Lautan keemasan luas yang diarungi dengan perahu. Terdapat titik ikan langka dan 3 perahu melayang tanpa awak penuh misteri."
+    },
+    "3": {
+      "name": "Area 3 · Pulau Rimba & Goa",
+      "subtitle": "Hutan Pinus, Danau Kecil, Goa & Kamp Bandit",
+      "description": "Pulau hutan pinus lebat dengan dua danau tenang, goa gelap penyimpan emas, dan kamp Bandit di sisi kiri bawah."
+    },
+    "4": {
+      "name": "Area 4 · Retakan Bawah Laut",
+      "subtitle": "Akar Merah Dasar Laut & Reruntuhan Kuno",
+      "description": "Perairan dalam di timur laut dengan retakan akar merah bercahaya dari Pohon Agung, peti harta karun emas, dan Paper Suci."
+    },
+    "5": {
+      "name": "Area 5 · Pulau Pohon Agung",
+      "subtitle": "Atlas Tree · Puncak Tempat Doa",
+      "description": "Dataran tinggi sakral dengan Pohon Agung raksasa bercahaya merah yang dijaga para warga. Temukan celah barat, aktifkan 3 Segel Akar, dan capai Meja Sihir."
+    }
+  },
+  "missions": [
+    {
+      "step": 1,
+      "title": "Misi 1 · Pancing Pertama & Desa Senja",
+      "objective": "Temui Walikota di desa untuk mendapatkan Joran Pancing, pancing 1 ikan di tepi Area 1, jual di Market, lalu lapor kembali ke Walikota.",
+      "hint": "Bicara dengan Walikota (E), lalu tekan F di tepi pantai Area 1 untuk memancing."
+    },
+    {
+      "step": 2,
+      "title": "Misi 2 · Misteri Perahu Tanpa Awak",
+      "objective": "Naik perahu di dermaga (E), jelajahi lautan Area 2, temukan 3 peti koin perahu tanpa awak, lalu lapor ke Walikota.",
+      "hint": "Pancing di titik berkilau lautan untuk tangkapan bernilai tinggi!"
+    },
+    {
+      "step": 3,
+      "title": "Misi 3 · Hutan, Goa Emas & Bandit",
+      "objective": "Berlayar ke Area 3, temukan 5 emas di dalam Goa (Senter otomatis menyala), lalu bertransaksi dengan Bandit di sisi kiri bawah.",
+      "hint": "Bawa Tanda Pengenal Walikota & minimal 30 Coin ke kamp Bandit."
+    },
+    {
+      "step": 4,
+      "title": "Misi 4 · Retakan Merah Dasar Laut",
+      "objective": "Bicara pada Walikota, lalu selami Area 4 dengan Alat Selam (Space naik, F turun) untuk mengumpulkan koin & Paper Suci.",
+      "hint": "Cari reruntuhan kuno bercahaya biru-merah di dasar laut Area 4."
+    },
+    {
+      "step": 5,
+      "title": "Misi 5 · Pohon Agung & Permintaan Doa",
+      "objective": "Kumpulkan 100 Stardust & 1 Paper Suci. Pergi ke Area 5, temukan celah barat, aktifkan 3 Segel Akar, dan capai Meja Sihir di puncak!",
+      "hint": "Warga menjaga gerbang depan—ambil jalur celah tebing di sisi barat Area 5."
+    },
+    {
+      "step": 6,
+      "title": "Perjalanan Selesai · Takdir Baru",
+      "objective": "Pohon Agung telah bersinar biru! Nikmati suasana sore pulau dan bebas memancing di seluruh kepulauan.",
+      "hint": "Tekan Esc untuk membuka menu Pause kapan saja."
+    }
+  ],
+  "fishSpecies": {
+    "kembung_senja": {
+      "name": "Kembung Senja",
+      "lore": "Ikan pesisir dengan sisik keemasan yang suka berenang di air dangkal sore hari."
+    },
+    "kakap_karang": {
+      "name": "Kakap Karang Hangat",
+      "lore": "Sering tertangkap di dekat dermaga kayu Pulau Senja."
+    },
+    "bawal_ambon": {
+      "name": "Bawal Pelangi",
+      "lore": "Memantulkan warna matahari sore saat melompat ke permukaan."
+    },
+    "tuna_emas": {
+      "name": "Tuna Cahaya Emas",
+      "lore": "Ikan laut terbuka favorit para pedagang di Market desa."
+    },
+    "lentera_laut": {
+      "name": "Ikan Lentera Laut",
+      "lore": "Memancarkan cahaya hangat di sekitar perahu tanpa awak."
+    },
+    "pari_bintang": {
+      "name": "Pari Bintang Senja",
+      "lore": "Pari anggun dengan bintik-bintik debu bintang di sayapnya."
+    },
+    "marlin_stardust": {
+      "name": "Marlin Debu Bintang",
+      "lore": "Hanya muncul di titik pusaran berkilau tengah Lautan Senja."
+    },
+    "koi_zamrud": {
+      "name": "Koi Zamrud Hutan",
+      "lore": "Ikan danau tenang yang hidup di bawah bayangan pohon pinus."
+    },
+    "nila_amber": {
+      "name": "Nila Madu Rimba",
+      "lore": "Berkilau lembut di permukaan danau rimba Area 3."
+    },
+    "lele_kristal": {
+      "name": "Lele Kristal Goa",
+      "lore": "Kumisnya berpendar redup memandu pencari emas di dekat goa."
+    },
+    "arwana_rimba": {
+      "name": "Arwana Penjaga Danau",
+      "lore": "Legenda danau Area 3; sisiknya semerah retakan Pohon Agung."
+    },
+    "kerapu_retakan": {
+      "name": "Kerapu Akar Merah",
+      "lore": "Hidup di celah akar merah dasar laut Area 4."
+    },
+    "nautilus_kuno": {
+      "name": "Nautilus Reruntuhan",
+      "lore": "Cangkangnya berukir simbol doa kuno dari seribu hari lalu."
+    },
+    "naga_laut_senja": {
+      "name": "Naga Laut Atlas",
+      "lore": "Ikan mitos penjaga Paper Suci di dasar retakan merah."
+    },
+    "cupang_astral": {
+      "name": "Cupang Cahaya Suci",
+      "lore": "Siripnya memancarkan pijar biru seperti takdir baru Pohon Agung."
+    }
+  },
+  "waterTraumaLines": [
+    "Aku belum siap dengan ini... airnya terasa seperti badai malam itu.",
+    "Aku mulai takut tenangnya air... aku butuh alat menyelam sebelum turun ke laut.",
+    "Claire... aku tidak bisa menyentuh air sedalam ini tanpa alat oksigen."
+  ],
+  "lakes": {
+    "lake_north": "Danau Pinus Utara",
+    "lake_south": "Danau Kristal Selatan"
+  },
+  "interactables": {
+    "story_wreck": "Periksa Puing Perahu & Pita Biru Claire",
+    "story_board": "Baca Prasasti Desa · Siklus Hari ke-995",
+    "npc_mayor": "Bicara dengan Walikota",
+    "npc_market": "Buka Market Desa (Jual Ikan & Tukar Stardust)",
+    "npc_bandit": "Temui Pemimpin Bandit",
+    "npc_guardian": "Bicara dengan Penjaga Pohon Agung",
+    "story_villager_well": "Sapa Warga Desa di Sumur",
+    "story_villager_pier": "Sapa Nelayan Dekat Mercusuar",
+    "cave_enter": "Masuk ke Goa Gelap Area 3",
+    "cave_exit": "Keluar Goa (Kembali ke Pulau Rimba)",
+    "finger_chest": "Buka Peti Tanjung Rahasia [Rare]",
+    "prospect_chest": "Buka Peti Tebing Prospect [Rare]",
+    "lighthouse_chest": "Buka Peti Refuge Mercusuar Lt.3 [Legendary]",
+    "ghost_boat": "Periksa Peti Perahu Tanpa Awak #{num}",
+    "cave_treasure": "Ambil Harta Emas Goa",
+    "uw_treasure_rare": "Ambil Peti Harta Dasar Laut [Rare]",
+    "uw_treasure_legendary": "Ambil Peti Harta Legendaris Dasar Laut [Legendary]",
+    "sacred_scroll": "Ambil Paper Suci (Heaven of Scroll)",
+    "tree_rune": "Aktifkan Segel Akar #{num}",
+    "wish_altar": "Gunakan Meja Sihir Pohon Agung (Buat Doa)",
+    "boat_disembark": "[E] Turun ke Daratan",
+    "boat_sailing": "Berlayar (F untuk Memancing)",
+    "boat_board": "[E] Naik Perahu",
+    "boat_locked": "[E] Perahu Terkunci (Minta Kunci ke Walikota)"
+  },
+  "dialogs": {
+    "mayor": {
+      "speaker": "Walikota Aurel",
+      "role": "Pemimpin Desa Pulau Senja",
+      "close": "Tutup",
+      "m1_needRod": {
+        "lines": [
+          "Selamat datang di Pulau Senja, anak muda. Badai semalam membawamu terdampar di pantai kami—tepat [[5 hari]] sebelum siklus [[Hari ke-1000]] Pohon Agung.",
+          "Tenangkan hatimu dulu. Ini aku berikan [[Joran Pancing]] pertamamu. Cobalah memancing [[1 ikan]] di pesisir Area 1, jual di [[Market]] di sebelah sana, lalu temui aku kembali!"
+        ],
+        "choice": "Terima Joran Pancing"
+      },
+      "m1_needFish": {
+        "lines": [
+          "Kau sudah membawa [[Joran Pancing]]! Berjalanlah ke tepi pantai Area 1 dan tekan [[F]] untuk memancing [[1 ikan]] pertamamu, lalu jual di [[Market]] untuk mendapat Gold Coin."
+        ],
+        "choiceMarket": "Buka Market Desa",
+        "choiceClose": "Baik, aku akan memancing dulu"
+      },
+      "m1_giveBoatKey": {
+        "lines": [
+          "Bagus sekali! Kau sudah mulai terbiasa dengan pulau ini. Aku dengar kau ingin menyelamatkan temanmu, [[Claire]].",
+          "Ambillah [[Kunci Perahu]] ini dan pergilah ke [[Dermaga Barat Laut]]. Berlayarlah ke [[Area 2]]—periksa [[3 perahu tanpa awak]] yang melayang di lautan lalu kembali kepadaku!"
+        ],
+        "choice": "Terima Kunci Perahu (Lanjut Misi 2)"
+      },
+      "m2_inProgress": {
+        "lines": [
+          "Kau sudah memeriksa [[{count}/3 perahu tanpa awak]] di Lautan Area 2.",
+          "Jangan lupa pancing ikan langka di titik cahaya lautan dan jual di [[Market]] (kurs [[5 Coin = 1 Stardust]])!"
+        ]
+      },
+      "m2_complete": {
+        "lines": [
+          "Luar biasa! Kau berhasil memeriksa ketiga perahu tanpa awak itu. Ini imbalan [[10 Stardust]] dariku!",
+          "Aku juga memberimu [[Senter]] dan [[Tanda Pengenal Walikota]]. Pergilah ke [[Area 3]] di barat—cari [[5 emas]] di dalam goa gelap, lalu tukar dengan para Bandit di sisi kiri bawah untuk mendapatkan [[Alat Menyelam]]!"
+        ],
+        "choice": "Terima 10 Stardust, Senter & Tanda Pengenal"
+      },
+      "m3_guide": {
+        "lines": [
+          "Pergilah ke Pulau Rimba [[Area 3]] di barat. Senter menyala otomatis di dalam goa untuk menemukan [[5 emas]], lalu temui [[Pemimpin Bandit]] di sisi kiri bawah."
+        ]
+      },
+      "m4_brief": {
+        "lines": [
+          "Wah, kau benar-benar berhasil mendapatkan [[Alat Menyelam]] dari para Bandit! Trauma airmu tak lagi menghentikanmu sekarang.",
+          "Dengar, pergilah ke [[Area 4]] di timur laut. Di dasar lautnya terdapat [[retakan akar merah menyala]] dari Pohon Agung—banyak peti harta dan [[Paper Suci]] tersembunyi di reruntuhan dasarnya!"
+        ],
+        "choice": "Siap! Aku akan menyelam ke Area 4"
+      },
+      "m5_ready": {
+        "lines": [
+          "Stardust-mu saat ini [[{stardust}/100]] dan Paper Suci [[{scrollStatus}]]. Ingat, di Market kamu bisa menukar [[5 Coin = 1 Stardust]]!",
+          "Jika sudah siap, pergilah ke Pulau Pohon Agung ([[Area 5]]) dan temukan [[celah tersembunyi di tebing barat]] menuju puncak Meja Sihir!"
+        ],
+        "scrollFound": "sudah ditemukan",
+        "scrollMissing": "belum ditemukan"
+      }
+    },
+    "bandit": {
+      "speaker": "Kaelen si Pemimpin Bandit",
+      "role": "Kamp Bandit Sisi Kiri Bawah · Area 3",
+      "close": "Mundur perlahan",
+      "traded": {
+        "lines": [
+          "Heh, semoga [[Alat Menyelam & Obor Bawah Air]] itu membantumu di dasar laut [[Area 4]]. Kami tidak mengganggu teman Walikota."
+        ],
+        "choice": "Terima kasih"
+      },
+      "noBadge": {
+        "lines": [
+          "Hei! Wilayah hutan kiri bawah ini daerah terlarang! Siapa kau berani kemari tanpa [[Tanda Pengenal Walikota]]?"
+        ]
+      },
+      "needCoins": {
+        "lines": [
+          "Oh, kau membawa [[Tanda Pengenal Walikota]]... tapi kami tidak berdagang dengan tangan kosong!",
+          "Masuklah ke [[Goa di tengah hutan]] ({caveCoins}/5 harta goa) atau bawa minimal [[35 Gold Coin]] untuk menukar [[Alat Menyelam]] kami."
+        ]
+      },
+      "readyTrade": {
+        "lines": [
+          "Hmm, [[Tanda Pengenal Walikota]] dan kilau emas yang cukup! Baiklah, sesuai kesepakatan—kami serahkan [[Alat Menyelam Oksigen & Obor Bawah Air]] ini kepadamu (biaya [[30 Gold Coin]]).",
+          "Dengan ini kau tak perlu takut lagi menyentuh dan menyelami lautan menuju [[Area 4]]!"
+        ],
+        "choice": "Tukar 30 Coin -> Alat Menyelam (Misi 3)"
+      }
+    },
+    "guardian": {
+      "speaker": "Penjaga Pohon Agung",
+      "role": "Warga Sakral · Area 5",
+      "lines": [
+        "Berhenti di sini, pengembara! Pohon Agung sedang berada di ambang siklus [[1000 hari]]. Warga menjaga gerbang utama agar kesuciannya tetap terjaga.",
+        "Hanya ia yang mengumpulkan [[100 Stardust]] dan [[Paper Suci]] yang layak berdiri di puncak Meja Sihir... konon ada [[celah tersembunyi di tebing barat]] pulau ini."
+      ],
+      "choice": "Mengerti, aku akan mencari jalan"
+    }
+  },
+  "storyMonologues": {
+    "introComplete": "Hari ke-995... Badai memisahkanku dari Claire. Aku harus menemui Walikota di desa dan mengumpulkan 100 Stardust serta Paper Suci!",
+    "wreck": "Ini keranjang piknik dan pita biru Claire... kapal kami terhempas badai malam itu. Aku harus menanyakan keberadaan Pulau ini pada Walikota di desa!",
+    "board": "Prasasti Desa: \"Hari ke-995 dari siklus 1000 hari Pohon Agung. Ketika retakan merah menyala hingga dasar laut Area 4, hanya 100 Stardust & Paper Suci yang dapat memulihkannya.\"",
+    "villagerWell": "Warga Desa: \"Pagi yang cerah! Kalau kau naik ke Mercusuar tanpa pintu di utara desa atau Tebing Prospect di timur laut, pemandangan Area 3 dan Pohon Agung sangat jelas dari sana!\"",
+    "villagerPier": "Nelayan Dermaga: \"Dermaga ini langsung menuju perahu. Bicaralah pada Walikota untuk meminjam Kunci Perahu sebelum berlayar ke Area 2.\"",
+    "caveEnterFlashlight": "Gelap sekali di dalam goa raksasa ini... Senterku menyala untuk mencari 5 tumpukan emas!",
+    "caveEnterDark": "Goa ini luas dan sangat gelap! Tanpa Senter dari Walikota, hanya sedikit cahaya yang menuntunku...",
+    "needBoatKey": "Perahu ini terkunci. Aku harus menemui Walikota, memancing 1 ikan, lalu menjualnya di Market untuk mendapatkan kuncinya.",
+    "oxygenEmpty": "Oksigen habis! Andy mengapung kembali ke permukaan.",
+    "guardianBlock": "Warga menjaga jalur utama Pohon Agung! Cari celah masuk di tebing sisi barat pulau dan aktifkan 3 Segel Akar."
+  },
+  "cutscenes": {
+    "intro": [
+      {
+        "stepLabel": "ADEGAN 1 / 3 · PIKNIK LAUTAN",
+        "title": "Badai di Tengah Laut",
+        "caption": "Andy dan Claire sedang menikmati piknik di atas perahu ketika ombak badai tiba-tiba memisahkan mereka."
+      },
+      {
+        "stepLabel": "ADEGAN 2 / 3 · HARI KE-995",
+        "title": "Terdampar di Pantai Pulau Senja",
+        "caption": "Andy terbangun seorang diri di pesisir Area 1 bersama keranjang piknik & pita biru milik Claire."
+      },
+      {
+        "stepLabel": "ADEGAN 3 / 3 · POHON AGUNG",
+        "title": "Janji Siklus 1000 Hari",
+        "caption": "Di kejauhan tampak Pohon Agung bercahaya retakan merah. Kumpulkan 100 Stardust & Paper Suci dalam 5 hari untuk memutar balik waktu!"
+      }
+    ],
+    "ending": {
+      "stepLabel": "HARI KE-1000 · RITUAL MEJA SIHIR",
+      "title": "Cahaya Biru Pohon Agung",
+      "caption": "100 Stardust & Paper Suci meresap ke dalam akar suci—retakan merah memancarkan sinar biru yang memutar kembali takdir."
+    },
+    "prospect": {
+      "cliffStepLabel": "PROSPECT TEBING TIMUR LAUT",
+      "cliffTitle": "Meninjau Kepulauan Senja",
+      "lighthouseStepLabel": "REFUGE MERCUSUAR LT.3",
+      "lighthouseTitle": "Jendela Refuge Mercusuar",
+      "stages": [
+        "Menjauh dari posisi Andy untuk melihat cakrawala kepulauan...",
+        "Titik Fokus 1/3: Pendaran merah Retakan Bawah Laut Area 4.",
+        "Titik Fokus 2/3: Lautan Luas Area 2 & Hutan Pulau Rimba Area 3.",
+        "Titik Fokus 3/3: Pohon Agung Sakral Area 5 di puncak utara!",
+        "Kembali ke kontrol permainan..."
+      ]
+    }
+  },
+  "rewards": {
+    "rod": {
+      "title": "Joran Pancing Pertama",
+      "subtitle": "Item Aktif · Slot 1",
+      "description": "Berjalanlah ke tepi pantai Area 1 dan tekan [F] untuk memancing 1 ikan, lalu jual di Market Desa untuk mendapatkan Gold Coin."
+    },
+    "boatKey": {
+      "title": "Kunci Perahu Pulau Senja",
+      "subtitle": "Misi 2 Dimulai · Slot 2",
+      "description": "Pergilah ke Dermaga Barat Laut Area 1 dan tekan [E] untuk naik perahu menuju Lautan Area 2."
+    },
+    "mission2": {
+      "title": "Senter Otomatis & Tanda Pengenal",
+      "subtitle": "+10 Stardust · Misi 3 Dimulai",
+      "description": "Berlayarlah ke Pulau Rimba Area 3 di barat. Senter menyala otomatis di goa gelap untuk mencari emas dan berdagang dengan Bandit!"
+    },
+    "banditDiving": {
+      "title": "Alat Menyelam & Obor Bawah Air",
+      "subtitle": "Trauma Lautan Teratasi · Misi 4",
+      "description": "Sekarang kamu berani menyelami perairan dalam! Laporkan kabar ini kepada Walikota sebelum menyelam ke retakan merah dasar laut Area 4."
+    },
+    "fingerChest": {
+      "title": "Peti Tanjung Rahasia (Rare)",
+      "subtitle": "+5 Stardust · +15 Gold Coin",
+      "description": "Catatan kuno di dalamnya berbunyi: \"Setiap hari ke-1000, Pohon Agung mengabulkan satu doa bagi yang mengumpulkan 100 Stardust & Paper Suci.\""
+    },
+    "prospectChest": {
+      "title": "Peti Tebing Prospect (Rare)",
+      "subtitle": "+5 Stardust · +18 Gold Coin",
+      "description": "Dari puncak Tebing Prospect ini, retakan merah bawah laut Area 4 dan Pohon Agung Area 5 tampak sangat jelas di cakrawala."
+    },
+    "lighthouseChest": {
+      "title": "Peti Refuge Mercusuar Lt.3 (Legendary)",
+      "subtitle": "+10 Stardust · +25 Gold Coin",
+      "description": "Peninggalan penjaga mercusuar! Dari jendela lantai 3 ini, kamu dapat mengamati Pulau Rimba Area 3 di barat dan Pohon Agung Area 5 di utara."
+    },
+    "ghostBoat": {
+      "title": "Perahu Tanpa Awak #{count}/3",
+      "subtitle": "+20 Gold Coin",
+      "descComplete": "Semua 3 perahu tanpa awak telah diperiksa! Kembalilah melapor kepada Walikota di Desa Pulau Senja.",
+      "descProgress": "Kamu memeriksa peti perbekalan di perahu kosong ini. Lanjutkan mencari sisa perahu lainnya di Lautan Area 2."
+    },
+    "caveTreasure": {
+      "title": "Harta Emas Goa ({count}/5)",
+      "subtitle": "+15 Gold Coin",
+      "descComplete": "Kelima tumpukan emas goa telah terkumpul! Temui Kaelen si Pemimpin Bandit di sisi kiri bawah Pulau Rimba.",
+      "descProgress": "Keping emas tua berkilau di dalam goa gelap."
+    },
+    "uwChest": {
+      "titleLegendary": "Peti Dasar Laut Legendaris",
+      "titleRare": "Peti Harta Dasar Laut",
+      "subtitle": "+{dust} Stardust · +{coins} Gold Coin",
+      "description": "Harta karun yang tersimpan di dekat retakan akar merah dasar laut Area 4."
+    },
+    "sacredScroll": {
+      "title": "Paper Suci (Heaven of Scroll)",
+      "subtitle": "Relik Utama Terkumpul",
+      "description": "Kini pastikan Stardust mencapai 100 (tukarkan Gold Coin di Market dengan kurs 5 Coin = 1 Stardust), lalu pergilah ke Pulau Pohon Agung (Area 5)!"
+    },
+    "treeRune": {
+      "title": "Segel Akar Pohon Agung ({count}/3)",
+      "subtitleComplete": "Tangga Cahaya Terbuka!",
+      "subtitleProgress": "Segel Diaktifkan",
+      "descComplete": "Ketiga segel akar telah menyala biru! Naiki tangga cahaya menuju puncak Meja Sihir Pohon Agung.",
+      "descProgress": "Energi akar kuno beresonansi. Aktifkan sisa Segel Akar di jalur tebing barat."
+    },
+    "fishCatch": {
+      "title": "{name} ({weight} kg)",
+      "subtitle": "Ikan {rarity} · Nilai Jual {coins} Coin{newTag}",
+      "newTag": " · Spesies Baru!"
+    }
+  },
+  "toasts": {
+    "teleport": "Teleport ke {area}",
+    "flashlightOn": "Senter dinyalakan",
+    "flashlightOff": "Senter dimatikan",
+    "rodSelected": "Slot Joran Pancing dipilih (Tekan F di tepi air)",
+    "cameraFp": "Kamera First-Person aktif (Tab untuk ganti)",
+    "cameraTp": "Kamera Third-Person High-Angle aktif (Tab untuk ganti)",
+    "caveExit": "Kembali ke Hutan Pulau Rimba (Area 3)",
+    "altarRequirements": "Meja Sihir butuh 100 Stardust ({stardust}/100) & Paper Suci ({scroll}/1).",
+    "disembark": "Turun ke daratan",
+    "needShore": "Merapatlah ke pantai atau dermaga pulau untuk turun.",
+    "sailingStart": "Berlayar! Gunakan WASD untuk mengemudikan perahu.",
+    "mission4Start": "Pergi ke Area 4 timur laut & selami retakan merah bawah laut!",
+    "fishSoldM1": "Ikan terjual (+{coins} Coin)! Sekarang temui Walikota di desa.",
+    "fishSoldAll": "Semua ikan terjual! +{coins} Gold Coin",
+    "notEnoughCoinsExchange": "Gold Coin belum cukup (Kurs: 5 Coin = 1 Stardust).",
+    "exchanged": "Menukar {cost} Coin -> +{dust} Stardust!",
+    "notEnoughCoinsRod": "Butuh 25 Coin untuk upgrade Joran.",
+    "rodUpgraded": "Joran Upgrade ke Level 2! Tarikan lebih stabil & cepat.",
+    "notEnoughCoinsTank": "Butuh 35 Coin untuk upgrade Tangki Oksigen Selam.",
+    "tankUpgraded": "Tangki Selam Lv.2 aktif! Oksigen bawah laut bertahan 2x lebih lama.",
+    "needFishingRod": "Temui Walikota di desa terlebih dahulu untuk mendapatkan Joran Pancing!",
+    "needWaterEdge": "Dekati tepi pantai, danau, atau naik perahu untuk memancing.",
+    "fishMissedBite": "Ikannya lepas! Coba tekan F lebih cepat saat pelampung bergetar.",
+    "fishSlackEscape": "Tali pancing kendur, ikan melarikan diri!",
+    "lakeFound": "Menemukan {name}! Lokasi memancing tenang.",
+    "prospectFound": "+5 Stardust · Menemukan Tebing Prospect Area 1!",
+    "lighthouseFound": "+5 Stardust · Menemukan Refuge Mercusuar Lantai 3!"
+  },
+  "zones": {
+    "lakeFish": "Memancing di {name}",
+    "oceanEpic": "Titik Ikan Epik Lautan!",
+    "aboveTrench": "Memancing di Atas Retakan Area 4",
+    "oceanArea2": "Memancing di Lautan Area 2",
+    "coastArea1": "Pancing Pesisir Pulau Senja",
+    "coastOther": "Pancing Pesisir Pulau"
+  },
+  "deltas": {
+    "trauma": "Trauma Lautan!",
+    "sacredScroll": "Paper Suci Diperoleh!",
+    "runeSolved": "Segel Akar {count}/3 Aktif"
+  },
+  "ui": {
+    "hud": {
+      "locationBoat": "Di Perahu",
+      "locationUnderwater": "Bawah Laut",
+      "locationCave": "Dalam Goa",
+      "locationLand": "Daratan",
+      "epicSpotBanner": "You enter Epic/Legendary Spot area",
+      "defaultFishBtn": "Memancing",
+      "stardust": "Stardust",
+      "coin": "Coin",
+      "oxygen": "Oksigen",
+      "pauseTitle": "Menu Pause [Esc]",
+      "lowOxygenAlert": "Oksigen Menipis! Naik atau Cari Gelembung",
+      "traumaAlert": "Trauma Lautan — Butuh Alat Menyelam",
+      "fishing": {
+        "casting": "Melempar umpan...",
+        "waiting": "Menunggu ikan menggigit...",
+        "pullBtn": "Tarik",
+        "bitingBtn": "Ikan Menggigit! Tekan [F] Sekarang!",
+        "reelingGood": "Tepat di Zona Hijau! Tahan...",
+        "reelingAdjust": "Tarik / Kendurkan Tali [Space/F]"
+      },
+      "hotbar": {
+        "rod": "Joran",
+        "rodTitle": "Joran Pancing [F]",
+        "boat": "Perahu",
+        "boatActive": "Naik",
+        "boatTitle": "Kunci Perahu [E di dermaga]",
+        "flashlight": "Senter",
+        "flashlightOn": "Nyala",
+        "flashlightOff": "Mati",
+        "flashlightTitle": "Senter & Obor (Otomatis di Goa/Laut)",
+        "diving": "Selam",
+        "divingTitle": "Alat Menyelam & Tanda Pengenal",
+        "fish": "Ikan",
+        "fishTitle": "Keranjang Ikan",
+        "sacred": "Suci",
+        "sacredTitle": "Paper Suci & Stardust",
+        "emptySlot": "Slot {num} (Kosong)",
+        "mapBagBtn": "Peta & Tas",
+        "mapBagTitle": "Peta & Jurnal [Q]",
+        "cameraTitle": "Ganti Kamera 3P / 1P [Tab]"
+      },
+      "controlsBar": "WASD Gerak · Space Lompat/Naik · F Pancing/Selam · E Interaksi · Q Peta · Tab Kamera · Shift+1..5 Teleport · Esc Pause"
+    },
+    "modals": {
+      "home": {
+        "playBtn": "Play · Mulai Eksplorasi",
+        "settingBtn": "Setting",
+        "creditBtn": "Credit",
+        "quitBtn": "Quit",
+        "backBtn": "Kembali",
+        "creditTitle": "Credit",
+        "creditLine1": "Stardust Island — 3D Cozy Fantasy Exploration & Fishing Game.",
+        "creditLine2Label": "Konsep Peta 5 Area, GDD, Lore & Level Design:",
+        "creditLine2Body": "Rancangan Pribadi Anda (Weenie, Prospect & Refuge, Lock-and-Key, Beat Chart 1-2-3-2-4).",
+        "creditLine3Label": "Engine & Audio:",
+        "creditLine3Body": "Three.js WebGL + Procedural Daytime Sky Shaders & Web Audio Beat Sequencer.",
+        "quitTitle": "Sampai Jumpa di Pulau Senja",
+        "quitBody": "Progres sesi siap dimainkan kapan saja. Anda dapat menutup tab ini atau kembali ke menu utama.",
+        "quitBackBtn": "Kembali ke Home Menu"
+      },
+      "cutsceneSkip": "[Space] Lewati Cutscene",
+      "dialogNext": "Lanjut",
+      "reward": {
+        "legendary": "LEGENDARY",
+        "rare": "RARE",
+        "story": "ITEM PENTING",
+        "normal": "DIPEROLEH",
+        "closeBtn": "Tekan [Space] untuk Tutup"
+      },
+      "pause": {
+        "title": "Game Dijeda",
+        "resume": "Resume",
+        "option": "Option",
+        "mission": "Mission (Aktif & Terkunci)",
+        "control": "Control",
+        "backToTitle": "Back to Title Screen",
+        "missionListTitle": "Daftar Misi",
+        "missionDone": "Selesai",
+        "missionActive": "Sedang Aktif",
+        "missionLocked": "Belum Aktif",
+        "controlTitle": "Daftar Kontrol",
+        "resetProgress": "Reset Progres",
+        "controls": [
+          ["W A S D", "Berjalan, kemudikan perahu, & berenang"],
+          ["Space", "Melompat, berenang naik ke permukaan, & tahan tarikan pancing"],
+          ["F", "Lempar/tarik pancing (di darat/perahu) atau menyelam turun (di laut)"],
+          ["E", "Interaksi (NPC, Market, Naik/Turun Perahu, Peti, Segel Akar, Meja Sihir)"],
+          ["Q", "Buka / tutup Peta Kepulauan, Buku Ikan & Tas"],
+          ["Tab", "Ganti mode kamera Third-Person High-Angle <-> First-Person"],
+          ["Shift + 1..5", "Teleport cepat ke Area 1 - 5 untuk pengujian & eksplorasi"],
+          ["Seret Mouse / Panah", "Putar sudut pandang kamera"],
+          ["Esc", "Buka / tutup menu Pause"]
+        ]
+      },
+      "settings": {
+        "musicLabel": "Volume Musik Latar (Beat Chart)",
+        "sfxLabel": "Volume Efek Suara (SFX)",
+        "mouseLabel": "Sensitivitas Kamera Mouse",
+        "atmosphereLabel": "Efek Atmosfer & Bloom",
+        "atmosphereDesc": "Color grading halus & selective bloom pada objek bercahaya",
+        "active": "Aktif",
+        "off": "Mati"
+      },
+      "market": {
+        "title": "Market Desa Pulau Senja",
+        "subtitle": "Jual ikan untuk Gold Coin · Tukar Stardust (5 Coin = 1 Stardust) & perlengkapan",
+        "basketTitle": "Keranjang Ikan",
+        "sellAll": "Jual Semua (+{coins} Coin)",
+        "emptyBasket": "Belum ada ikan di keranjang. Pancing di pantai, lautan, atau danau!",
+        "exchangeTitle": "Tukar Gold Coin ke Stardust (Kurs: 5 Coin = 1 Stardust)",
+        "rodMax": "Joran Lv.2 Aktif",
+        "rodUpgrade": "Upgrade Joran Lv.2",
+        "rodMaxDesc": "Tarikan Maksimal",
+        "rodCost": "25 Coin",
+        "tankMax": "Tangki Selam Lv.2 Aktif",
+        "tankUpgrade": "Upgrade Tangki Selam",
+        "tankMaxDesc": "Oksigen 2x Lebih Lama",
+        "tankCost": "35 Coin"
+      },
+      "journal": {
+        "title": "Peta Kepulauan, Buku Ikan & Jurnal [Q]",
+        "tabMap": "Peta 5 Area",
+        "tabFish": "Buku Ikan ({caught}/{total})",
+        "tabLore": "Kisah & Eksplorasi",
+        "compassNorth": "Utara: Pohon Agung",
+        "activeArea": "Area Aktif",
+        "beatInfo": "Intensitas Beat Area: {beat}/5 · Shift+1..5 Teleport",
+        "uncaught": "??? (Belum Tertangkap)",
+        "fishMeta": "Habitat: {habitat} · Nilai: {coins} Coin",
+        "loreStoryTitle": "Kisah Andy & Claire:",
+        "loreStoryBody": "Saat sedang piknik di tengah laut, badai tiba-tiba menghantam perahu mereka. Andy terbangun di Pantai Pulau Senja pada hari ke-995 dari siklus 1000 hari Pohon Agung.",
+        "loreExploreTitle": "Temuan Eksplorasi Opsional:",
+        "loreFinger": "Tanjung Rahasia (Barat Daya Area 1):",
+        "loreProspect": "Tebing Prospect & Refuge (Timur Laut Area 1):",
+        "loreLighthouse": "Refuge Mercusuar Lantai 3 (Area 1):",
+        "loreLakes": "Danau Rimba Area 3: {count}/2 ditemukan",
+        "foundDust": "Ditemukan (+5 Stardust)",
+        "notFound": "Belum ditemukan"
+      },
+      "wish": {
+        "badge": "Meja Sihir Pohon Agung · 100 Stardust + Paper Suci",
+        "title": "Tuliskan Doa Permintaanmu",
+        "body": "Gabungkan 100 Stardust ke atas Paper Suci dan siramkan ke akar Pohon Agung untuk mengubah takdir piknik hari itu.",
+        "cancel": "Tunda",
+        "submit": "Siramkan Stardust & Ucapkan Doa"
+      },
+      "ending": {
+        "badge": "Hari ke-1000 · Retakan Merah Telah Bersinar Biru",
+        "title": "Doa Andy Terkabul",
+        "body": "Bubuk Stardust menyatu dengan akar Pohon Agung. Retakan merah menyala berubah menjadi cahaya biru tenang sementara dedaunan hijau Pohon Agung memancarkan sinar kehidupan.",
+        "statTime": "Waktu Selesai",
+        "statSpecies": "Spesies Ikan",
+        "statTotalFish": "Total Tangkapan",
+        "fishUnit": "ekor",
+        "exploreBtn": "Lihat Pohon Agung Biru",
+        "restartBtn": "Main Dari Awal"
+      }
+    }
+  }
+}
