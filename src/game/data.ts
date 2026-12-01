@@ -1,5 +1,5 @@
 import { GAME_TEXTS } from './textStore';
-import { AreaId, FishSpecies } from './types';
+import { AreaId, FishRarity, FishSpecies } from './types';
 
 export interface AreaDefinition {
   id: AreaId;
@@ -11,6 +11,10 @@ export interface AreaDefinition {
   mapCoord: { x: number; y: number };
   description: string;
 }
+
+export const ROD_UPGRADE_COSTS = [0, 25, 90, 140, 230, 300] as const;
+export const MAX_TOOL_LEVEL = 6;
+export const STARDUST_COIN_RATE = 20;
 
 // World scaled 2.5x larger across all 5 archipelago areas; all labels & lore read from texts.json
 export const AREAS: Record<AreaId, AreaDefinition> = {
@@ -50,7 +54,7 @@ export const AREAS: Record<AreaId, AreaDefinition> = {
     subtitle: GAME_TEXTS.areas['4'].subtitle,
     beatIntensity: 2,
     center: { x: 120, z: -50 },
-    radius: 85,
+    radius: 95,
     mapCoord: { x: 76, y: 34 },
     description: GAME_TEXTS.areas['4'].description,
   },
@@ -60,179 +64,99 @@ export const AREAS: Record<AreaId, AreaDefinition> = {
     subtitle: GAME_TEXTS.areas['5'].subtitle,
     beatIntensity: 4,
     center: { x: 10, z: -170 },
-    radius: 75,
+    radius: 80,
     mapCoord: { x: 56, y: 18 },
     description: GAME_TEXTS.areas['5'].description,
   },
 };
 
-export const FISH_SPECIES: FishSpecies[] = [
-  {
-    id: 'kembung_senja',
-    name: GAME_TEXTS.fishSpecies.kembung_senja.name,
-    habitat: 'coast',
-    rarity: 'Umum',
-    coinValue: 15,
-    stardustBonus: 0,
-    difficulty: 1,
-    color: '#f59e0b',
-    lore: GAME_TEXTS.fishSpecies.kembung_senja.lore,
-  },
-  {
-    id: 'kakap_karang',
-    name: GAME_TEXTS.fishSpecies.kakap_karang.name,
-    habitat: 'coast',
-    rarity: 'Umum',
-    coinValue: 20,
-    stardustBonus: 0,
-    difficulty: 1,
-    color: '#fb7185',
-    lore: GAME_TEXTS.fishSpecies.kakap_karang.lore,
-  },
-  {
-    id: 'bawal_ambon',
-    name: GAME_TEXTS.fishSpecies.bawal_ambon.name,
-    habitat: 'coast',
-    rarity: 'Langka',
-    coinValue: 35,
-    stardustBonus: 0,
-    difficulty: 2,
-    color: '#38bdf8',
-    lore: GAME_TEXTS.fishSpecies.bawal_ambon.lore,
-  },
-  {
-    id: 'tuna_emas',
-    name: GAME_TEXTS.fishSpecies.tuna_emas.name,
-    habitat: 'ocean',
-    rarity: 'Umum',
-    coinValue: 25,
-    stardustBonus: 0,
-    difficulty: 1,
-    color: '#eab308',
-    lore: GAME_TEXTS.fishSpecies.tuna_emas.lore,
-  },
-  {
-    id: 'lentera_laut',
-    name: GAME_TEXTS.fishSpecies.lentera_laut.name,
-    habitat: 'ocean',
-    rarity: 'Langka',
-    coinValue: 45,
-    stardustBonus: 0,
-    difficulty: 2,
-    color: '#f97316',
-    lore: GAME_TEXTS.fishSpecies.lentera_laut.lore,
-  },
-  {
-    id: 'pari_bintang',
-    name: GAME_TEXTS.fishSpecies.pari_bintang.name,
-    habitat: 'ocean',
-    rarity: 'Epik',
-    coinValue: 75,
-    stardustBonus: 0,
-    difficulty: 3,
-    color: '#a855f7',
-    lore: GAME_TEXTS.fishSpecies.pari_bintang.lore,
-  },
-  {
-    id: 'marlin_stardust',
-    name: GAME_TEXTS.fishSpecies.marlin_stardust.name,
-    habitat: 'ocean',
-    rarity: 'Epik',
-    coinValue: 95,
-    stardustBonus: 0,
-    difficulty: 3,
-    color: '#38bdf8',
-    lore: GAME_TEXTS.fishSpecies.marlin_stardust.lore,
-  },
-  {
-    id: 'koi_zamrud',
-    name: GAME_TEXTS.fishSpecies.koi_zamrud.name,
-    habitat: 'lake',
-    rarity: 'Umum',
-    coinValue: 25,
-    stardustBonus: 0,
-    difficulty: 1,
-    color: '#10b981',
-    lore: GAME_TEXTS.fishSpecies.koi_zamrud.lore,
-  },
-  {
-    id: 'nila_amber',
-    name: GAME_TEXTS.fishSpecies.nila_amber.name,
-    habitat: 'lake',
-    rarity: 'Umum',
-    coinValue: 22,
-    stardustBonus: 0,
-    difficulty: 1,
-    color: '#f59e0b',
-    lore: GAME_TEXTS.fishSpecies.nila_amber.lore,
-  },
-  {
-    id: 'lele_kristal',
-    name: GAME_TEXTS.fishSpecies.lele_kristal.name,
-    habitat: 'lake',
-    rarity: 'Langka',
-    coinValue: 50,
-    stardustBonus: 0,
-    difficulty: 2,
-    color: '#67e8f9',
-    lore: GAME_TEXTS.fishSpecies.lele_kristal.lore,
-  },
-  {
-    id: 'arwana_rimba',
-    name: GAME_TEXTS.fishSpecies.arwana_rimba.name,
-    habitat: 'lake',
-    rarity: 'Epik',
-    coinValue: 80,
-    stardustBonus: 0,
-    difficulty: 3,
-    color: '#ef4444',
-    lore: GAME_TEXTS.fishSpecies.arwana_rimba.lore,
-  },
-  {
-    id: 'kerapu_retakan',
-    name: GAME_TEXTS.fishSpecies.kerapu_retakan.name,
-    habitat: 'underwater',
-    rarity: 'Langka',
-    coinValue: 55,
-    stardustBonus: 0,
-    difficulty: 2,
-    color: '#f43f5e',
-    lore: GAME_TEXTS.fishSpecies.kerapu_retakan.lore,
-  },
-  {
-    id: 'nautilus_kuno',
-    name: GAME_TEXTS.fishSpecies.nautilus_kuno.name,
-    habitat: 'underwater',
-    rarity: 'Langka',
-    coinValue: 65,
-    stardustBonus: 0,
-    difficulty: 2,
-    color: '#fb923c',
-    lore: GAME_TEXTS.fishSpecies.nautilus_kuno.lore,
-  },
-  {
-    id: 'naga_laut_senja',
-    name: GAME_TEXTS.fishSpecies.naga_laut_senja.name,
-    habitat: 'underwater',
-    rarity: 'Epik',
-    coinValue: 110,
-    stardustBonus: 0,
-    difficulty: 3,
-    color: '#fbbf24',
-    lore: GAME_TEXTS.fishSpecies.naga_laut_senja.lore,
-  },
-  {
-    id: 'cupang_astral',
-    name: GAME_TEXTS.fishSpecies.cupang_astral.name,
-    habitat: 'underwater',
-    rarity: 'Epik',
-    coinValue: 100,
-    stardustBonus: 0,
-    difficulty: 3,
-    color: '#60a5fa',
-    lore: GAME_TEXTS.fishSpecies.cupang_astral.lore,
-  },
+type FishDef = [
+  id: keyof typeof GAME_TEXTS.fishSpecies,
+  habitat: FishSpecies['habitat'],
+  rarity: FishRarity,
+  coinValue: number,
+  difficulty: number,
+  color: string,
 ];
+
+const FISH_DEFS: FishDef[] = [
+  // --- COAST (13 species) ---
+  ['teri_perak', 'coast', 'Umum', 8, 1, '#cbd5e1'],
+  ['kembung_senja', 'coast', 'Umum', 12, 1, '#f59e0b'],
+  ['belanak_ombak', 'coast', 'Umum', 14, 1, '#94a3b8'],
+  ['kepiting_batu_senja', 'coast', 'Umum', 15, 1, '#fb923c'],
+  ['selar_kuning', 'coast', 'Umum', 16, 1, '#fde047'],
+  ['kakap_karang', 'coast', 'Umum', 18, 1, '#fb7185'],
+  ['ikan_layur_senja', 'coast', 'Langka', 28, 2, '#f97316'],
+  ['baronang_rumput', 'coast', 'Langka', 30, 2, '#4ade80'],
+  ['kakap_merah_karang', 'coast', 'Langka', 34, 2, '#ef4444'],
+  ['bawal_ambon', 'coast', 'Langka', 36, 2, '#38bdf8'],
+  ['kerapu_pasir_emas', 'coast', 'Epik', 62, 3, '#eab308'],
+  ['ikan_kupu_terumbu', 'coast', 'Epik', 68, 3, '#facc15'],
+  ['ikan_badut_senja', 'coast', 'Epik', 72, 3, '#fb7185'],
+
+  // --- OCEAN (14 species) ---
+  ['ikan_terbang_biru', 'ocean', 'Umum', 18, 1, '#38bdf8'],
+  ['tuna_emas', 'ocean', 'Umum', 22, 1, '#eab308'],
+  ['tongkol_samudra', 'ocean', 'Umum', 24, 1, '#60a5fa'],
+  ['cakalang_angin', 'ocean', 'Umum', 26, 1, '#818cf8'],
+  ['tenggiri_perak', 'ocean', 'Langka', 40, 2, '#cbd5e1'],
+  ['lentera_laut', 'ocean', 'Langka', 45, 2, '#f97316'],
+  ['lemadang_emas', 'ocean', 'Langka', 52, 2, '#fbbf24'],
+  ['barakuda_senja', 'ocean', 'Langka', 55, 2, '#64748b'],
+  ['pari_bintang', 'ocean', 'Epik', 82, 3, '#a855f7'],
+  ['marlin_stardust', 'ocean', 'Epik', 95, 3, '#38bdf8'],
+  ['ikan_layaran_angin', 'ocean', 'Epik', 105, 3, '#6366f1'],
+  ['hiu_karang_jinak', 'ocean', 'Epik', 115, 3, '#475569'],
+  ['paus_mini_bintang', 'ocean', 'Legendaris', 210, 4, '#f59e0b'],
+  ['leviathan_kecil_senja', 'ocean', 'Legendaris', 250, 4, '#fbbf24'],
+
+  // --- LAKE (14 species) ---
+  ['sepat_rimba', 'lake', 'Umum', 15, 1, '#86efac'],
+  ['mujair_danau', 'lake', 'Umum', 18, 1, '#a3e635'],
+  ['nila_amber', 'lake', 'Umum', 20, 1, '#f59e0b'],
+  ['koi_zamrud', 'lake', 'Umum', 24, 1, '#10b981'],
+  ['wader_batu', 'lake', 'Umum', 22, 1, '#93c5fd'],
+  ['patin_hutan', 'lake', 'Langka', 38, 2, '#94a3b8'],
+  ['gabus_lumut', 'lake', 'Langka', 42, 2, '#4d7c0f'],
+  ['lele_kristal', 'lake', 'Langka', 48, 2, '#67e8f9'],
+  ['belida_perak', 'lake', 'Langka', 54, 2, '#e2e8f0'],
+  ['arwana_rimba', 'lake', 'Epik', 85, 3, '#ef4444'],
+  ['koi_sakura_rimba', 'lake', 'Epik', 92, 3, '#f472b6'],
+  ['toman_merah', 'lake', 'Epik', 102, 3, '#dc2626'],
+  ['naga_danau_kuno', 'lake', 'Legendaris', 195, 4, '#fbbf24'],
+  ['baung_emas_rimba', 'lake', 'Legendaris', 225, 4, '#f59e0b'],
+
+  // --- UNDERWATER / AREA 4 (14 species) ---
+  ['ikan_kardinal_laut', 'underwater', 'Umum', 28, 1, '#fb7185'],
+  ['ikan_mandarin_biru', 'underwater', 'Umum', 32, 1, '#2dd4bf'],
+  ['belut_pita_merah', 'underwater', 'Langka', 48, 2, '#f43f5e'],
+  ['kerapu_retakan', 'underwater', 'Langka', 56, 2, '#e11d48'],
+  ['nautilus_kuno', 'underwater', 'Langka', 65, 2, '#fb923c'],
+  ['ikan_singa_terumbu', 'underwater', 'Langka', 70, 2, '#ef4444'],
+  ['gurita_lentera', 'underwater', 'Epik', 98, 3, '#c084fc'],
+  ['cupang_astral', 'underwater', 'Epik', 108, 3, '#60a5fa'],
+  ['naga_laut_senja', 'underwater', 'Epik', 118, 3, '#fbbf24'],
+  ['coelacanth_senja', 'underwater', 'Epik', 125, 3, '#38bdf8'],
+  ['oarfish_merah', 'underwater', 'Legendaris', 230, 4, '#f43f5e'],
+  ['pari_manta_suci', 'underwater', 'Legendaris', 245, 4, '#38bdf8'],
+  ['ikan_kaisar_emas', 'underwater', 'Legendaris', 275, 4, '#fbbf24'],
+  ['naga_abys_legendaris', 'underwater', 'Legendaris', 320, 4, '#f59e0b'],
+];
+
+export const FISH_SPECIES: FishSpecies[] = FISH_DEFS.map(
+  ([id, habitat, rarity, coinValue, difficulty, color]) => ({
+    id,
+    name: GAME_TEXTS.fishSpecies[id].name,
+    habitat,
+    rarity,
+    coinValue,
+    stardustBonus: 0,
+    difficulty,
+    color,
+    lore: GAME_TEXTS.fishSpecies[id].lore,
+  })
+);
 
 export const WATER_TRAUMA_LINES: string[] = GAME_TEXTS.waterTraumaLines;
 

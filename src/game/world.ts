@@ -102,13 +102,31 @@ export interface DriftingBoat {
   interactable?: InteractableItem;
 }
 
+export interface GuardNpc {
+  id: string;
+  name: string;
+  group: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  mode: 'static' | 'roaming';
+  homePos: THREE.Vector3;
+  homeYaw: number;
+  waypoints: THREE.Vector3[];
+  waypointIdx: number;
+  walkPhase: number;
+}
+
 export interface SeaCreature {
   group: THREE.Group;
   cx: number;
   cz: number;
+  baseY: number;
   radius: number;
   speed: number;
   phase: number;
+  kind: 'dolphin' | 'manta' | 'jelly';
 }
 
 // 2.5x scaled coordinates matching the 5-dot archipelago sketch
@@ -119,10 +137,10 @@ export const LAKES: LakeZone[] = [
 
 export const CAVE_CENTER = new THREE.Vector2(-146, -5);
 export const CAVE_INTERIOR_CENTER = new THREE.Vector2(3000, 3000);
-export const CAVE_INTERIOR_RADIUS = 66;
+export const CAVE_INTERIOR_RADIUS = 125;
 
-export const TRENCH_CENTER = new THREE.Vector2(110, -35);
-export const TRENCH_RADIUS = 46;
+export const TRENCH_CENTER = new THREE.Vector2(120, -45);
+export const TRENCH_RADIUS = 76;
 
 export const AREA5_CENTER = new THREE.Vector2(10, -170);
 
@@ -145,16 +163,45 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 export function getTerrainHeight(x: number, z: number): number {
-  // Separate Expansive Dark Cavern Interior Floor (isolated far outside archipelago)
+  // Multi-Tier Expansive Dark Cavern Interior (isolated at 3000, 3000)
   if (x > 2500) {
-    const cd = Math.hypot(x - CAVE_INTERIOR_CENTER.x, z - CAVE_INTERIOR_CENTER.y);
-    if (cd < CAVE_INTERIOR_RADIUS + 12) {
-      return Math.sin(x * 0.08) * Math.cos(z * 0.08) * 0.35;
+    const cx = x - CAVE_INTERIOR_CENTER.x;
+    const cz = z - CAVE_INTERIOR_CENTER.y;
+    const cd = Math.hypot(cx, cz);
+
+    let h = Math.sin(cx * 0.055) * Math.cos(cz * 0.055) * 0.35;
+
+    // 1. West Exit Gallery Shelf (cx < -58 rises gently to +1.6m)
+    if (cx < -58) {
+      h += smoothstep(-58, -110, cx) * 1.6;
     }
-    return 0;
+
+    // 2. Raised North Cliff Overlook Ridge (climbs smoothly to +8.5m)
+    const westSlopeD = Math.hypot((cx + 46) / 30, (cz + 50) / 28);
+    if (westSlopeD < 1) {
+      h = Math.max(h, (1 - smoothstep(0.05, 0.98, westSlopeD)) * 5.0);
+    }
+    const northRidgeD = Math.hypot((cx + 14) / 30, (cz + 62) / 28);
+    if (northRidgeD < 1) {
+      h = Math.max(h, 0.4 + (1 - smoothstep(0.18, 0.98, northRidgeD)) * 8.1);
+    }
+
+    // 3. Deep Subterranean Lower Abyss ("Goa Lebih Dalam" down to -17.0m)
+    const abyssD = Math.hypot((cx - 56) / 54, (cz - 8) / 62);
+    if (abyssD < 1.12) {
+      h -= (1 - smoothstep(0.26, 1.04, abyssD)) * 17.0;
+    }
+
+    // 4. Natural Rocky Cavern Perimeter Rise
+    if (cd > 112) {
+      h += smoothstep(112, 130, cd) * 14.0;
+    }
+
+    return h;
   }
 
-  let h = -5.5;
+  // Deep ocean floor for immersive underwater verticality
+  let h = -11.5;
 
   // 1. Area 1: Spawn Island (30, 145)
   {
@@ -162,8 +209,8 @@ export function getTerrainHeight(x: number, z: number): number {
     const dz = (z - 145) / 75;
     const d = Math.hypot(dx, dz);
     if (d < 1.25) {
-      const mound = (1 - smoothstep(0.2, 1.12, d)) * 4.0;
-      h = Math.max(h, -2.0 + mound * 1.4);
+      const mound = (1 - smoothstep(0.2, 1.12, d)) * 5.2;
+      h = Math.max(h, -4.5 + mound * 1.45);
 
       // Spawn beach south slope (30, 198)
       const beachDist = Math.hypot((x - 30) / 34, (z - 198) / 24);
@@ -211,10 +258,10 @@ export function getTerrainHeight(x: number, z: number): number {
       let islandH = -2.0 + (1 - smoothstep(0.22, 1.1, d)) * 7.2;
       islandH += Math.sin(x * 0.05) * Math.cos(z * 0.05) * 1.4 * (1 - smoothstep(0.5, 1.0, d));
 
-      // Bandit camp clearing (-205, 60)
+      // Bandit camp clearing (-205, 60) — wide flat camp pad!
       const banditDist = Math.hypot(x + 205, z - 60);
-      if (banditDist < 24) {
-        const f = 1 - smoothstep(10, 24, banditDist);
+      if (banditDist < 30) {
+        const f = 1 - smoothstep(18, 30, banditDist);
         islandH = THREE.MathUtils.lerp(islandH, 3.2, f);
       }
 
@@ -225,12 +272,12 @@ export function getTerrainHeight(x: number, z: number): number {
         islandH = THREE.MathUtils.lerp(islandH, 3.5, f);
       }
 
-      // 2 Inland Lakes
+      // 2 Deep Inland Lakes
       for (const lake of LAKES) {
         const ld = Math.hypot(x - lake.center.x, z - lake.center.y);
         if (ld < lake.radius + 7) {
-          const bowl = 1 - smoothstep(lake.radius * 0.35, lake.radius + 5, ld);
-          islandH = THREE.MathUtils.lerp(islandH, -2.0, bowl);
+          const bowl = 1 - smoothstep(lake.radius * 0.3, lake.radius + 5, ld);
+          islandH = THREE.MathUtils.lerp(islandH, -5.8, bowl);
         }
       }
 
@@ -238,30 +285,30 @@ export function getTerrainHeight(x: number, z: number): number {
     }
   }
 
-  // 3. Area 4: Northeast Isle (145, -80) & Deep Underwater Trench (110, -35)
+  // 3. Area 4: Northeast Isle (155, -108) & Expanded Deep Underwater Trench (120, -45)
   {
-    const dx = (x - 145) / 42;
-    const dz = (z + 80) / 38;
+    const dx = (x - 155) / 42;
+    const dz = (z + 108) / 38;
     const d = Math.hypot(dx, dz);
     if (d < 1.25) {
-      h = Math.max(h, -2.0 + (1 - smoothstep(0.2, 1.1, d)) * 6.0);
+      h = Math.max(h, -4.5 + (1 - smoothstep(0.2, 1.1, d)) * 8.5);
     }
 
-    const td = Math.hypot((x - TRENCH_CENTER.x) / 48, (z - TRENCH_CENTER.y) / 42);
-    if (td < 1.1) {
-      const dip = (1 - smoothstep(0.15, 1.05, td)) * 8.5;
-      h = Math.min(h, -5.0 - dip);
+    const td = Math.hypot((x - TRENCH_CENTER.x) / TRENCH_RADIUS, (z - TRENCH_CENTER.y) / TRENCH_RADIUS);
+    if (td < 1.15) {
+      const dip = (1 - smoothstep(0.22, 1.05, td)) * 16.5;
+      h = Math.min(h, -11.5 - dip);
     }
   }
 
   // 4. Area 5: High-Cliff Sacred Grand Tree Island (10, -170)
   {
-    const dx = (x - AREA5_CENTER.x) / 72;
-    const dz = (z - AREA5_CENTER.y) / 68;
+    const dx = (x - AREA5_CENTER.x) / 76;
+    const dz = (z - AREA5_CENTER.y) / 72;
     const d = Math.hypot(dx, dz);
     if (d < 1.2) {
       // Base coastal shelf
-      let treeIslandH = -2.2 + (1 - smoothstep(0.22, 1.1, d)) * 7.2;
+      let treeIslandH = -4.5 + (1 - smoothstep(0.22, 1.1, d)) * 9.5;
 
       // High plateau rising sharply to y = 34!
       const innerD = Math.hypot(x - AREA5_CENTER.x, z - AREA5_CENTER.y);
@@ -269,7 +316,14 @@ export function getTerrainHeight(x: number, z: number): number {
         treeIslandH = Math.max(treeIslandH, 5.0 + (1 - smoothstep(18, 43, innerD)) * 29.0);
       }
 
-      // Western secret ascending ramp (-42..-8, -168..-146)
+      // Smooth Southern Stairway approach ramp (x: 4..16, z: -124..-96)
+      const southRamp = Math.hypot((x - 10) / 8.5, (z + 110) / 16);
+      if (southRamp < 1) {
+        const sProg = smoothstep(-96, -124, z);
+        treeIslandH = Math.max(treeIslandH, 1.2 + sProg * 9.2);
+      }
+
+      // Western secret ascending ramp (-48..-8, -168..-146)
       const rampD = Math.hypot((x + 28) / 22, (z + 158) / 16);
       if (rampD < 1) {
         const rampProgress = smoothstep(-48, -10, x);
@@ -285,10 +339,10 @@ export function getTerrainHeight(x: number, z: number): number {
 
 export function getAreaAt(x: number, z: number): AreaId {
   if (x > 2500) return 3; // Dark Cavern Interior belongs to Area 3!
-  if (Math.hypot(x - AREA5_CENTER.x, z - AREA5_CENTER.y) < 76) return 5;
+  if (Math.hypot(x - AREA5_CENTER.x, z - AREA5_CENTER.y) < 80) return 5;
   if (
-    Math.hypot(x - TRENCH_CENTER.x, z - TRENCH_CENTER.y) < 58 ||
-    Math.hypot(x - 145, z + 80) < 48
+    Math.hypot(x - TRENCH_CENTER.x, z - TRENCH_CENTER.y) < 86 ||
+    Math.hypot(x - 155, z + 108) < 48
   ) {
     return 4;
   }
@@ -318,7 +372,45 @@ export function getStructureFloorY(x: number, z: number, curY: number): number |
     return 0.98;
   }
 
-  // 4. Area 1 Doorless Lighthouse Interior + Spiral Staircase + Floor 3 Refuge
+  // 4. Area 3 Cave Multi-Tier Canopy Skybridges & Climbing Ramps (+8m & +14.5m above the -17m Abyss!)
+  if (x > 2500) {
+    const cx = x - CAVE_INTERIOR_CENTER.x;
+    const cz = z - CAVE_INTERIOR_CENTER.y;
+
+    // Ramp A: North Ridge (+8.4m) climbing East -> Upper Canopy Deck (+14.5m)
+    if (cx >= -8 && cx <= 12 && cz >= -66 && cz <= -56) {
+      const rampY = 8.4 + ((cx + 8) / 20) * 6.1;
+      if (curY >= rampY - 2.6) return rampY;
+    }
+    // Upper Canopy Observation Deck (+14.5m)
+    if (cx >= 12 && cx <= 42 && cz >= -70 && cz <= -48 && curY >= 12.2) {
+      return 14.5;
+    }
+    // Grand Suspension Skybridge (+14.5m spanning directly over the Deep Chasm!)
+    if (cx >= 23 && cx <= 31 && cz >= -48 && cz <= 28 && curY >= 12.2) {
+      return 14.5;
+    }
+    // South Skybridge Landing Deck (+14.5m)
+    if (cx >= 16 && cx <= 40 && cz >= 28 && cz <= 48 && curY >= 12.2) {
+      return 14.5;
+    }
+    // Ramp B: Mid-South Deck (+8.0m) climbing East -> South Skybridge Landing (+14.5m)
+    if (cx >= -4 && cx <= 16 && cz >= 34 && cz <= 42) {
+      const rampY = 8.0 + ((cx + 4) / 20) * 6.5;
+      if (curY >= rampY - 2.6) return rampY;
+    }
+    // Mid-South Scaffolding Deck (+8.0m)
+    if (cx >= -22 && cx <= -4 && cz >= 28 && cz <= 48 && curY >= 5.8) {
+      return 8.0;
+    }
+    // Ramp C: Ground Floor (+0.1m) climbing East -> Mid-South Deck (+8.0m)
+    if (cx >= -44 && cx <= -22 && cz >= 34 && cz <= 42) {
+      const rampY = 0.1 + ((cx + 44) / 22) * 7.9;
+      if (curY >= rampY - 2.6) return rampY;
+    }
+  }
+
+  // 5. Area 1 Doorless Lighthouse Interior + Spiral Staircase + Floor 3 Refuge
   const ldx = x - LIGHTHOUSE_CENTER.x;
   const ldz = z - LIGHTHOUSE_CENTER.y;
   const lr = Math.hypot(ldx, ldz);
@@ -411,6 +503,15 @@ export function constrainLighthousePosition(
   return { x: nx, z: nz };
 }
 
+export interface PlayerHeldItems {
+  rod: THREE.Group;
+  key: THREE.Group;
+  flashlight: THREE.Group;
+  diving: THREE.Group;
+  fish: THREE.Group;
+  scroll: THREE.Group;
+}
+
 export interface PlayerRig {
   group: THREE.Group;
   visuals: THREE.Group;
@@ -420,6 +521,7 @@ export interface PlayerRig {
   armR: THREE.Group;
   scarfTail: THREE.Mesh;
   rod: THREE.Group;
+  heldItems: PlayerHeldItems;
   flashlightSpot: THREE.SpotLight;
   ambientGlowLight: THREE.PointLight;
 }
@@ -558,6 +660,7 @@ export interface WorldHandles {
   driftingBoats: DriftingBoat[];
   buoys: { group: THREE.Group; bx: number; bz: number; phase: number }[];
   seaCreatures: SeaCreature[];
+  guards: GuardNpc[];
   runeMeshes: THREE.Mesh[];
   puzzleBridgeSteps: THREE.Group;
   grandTreeCrackMats: THREE.MeshStandardMaterial[];
@@ -589,6 +692,7 @@ export interface WorldHandles {
   underwaterCrackLights: THREE.PointLight[];
   bubbleParticles: THREE.InstancedMesh;
   cameraOccluders: THREE.Object3D[];
+  caveOccluders: THREE.Object3D[];
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   dispose: () => void;
@@ -656,8 +760,8 @@ function buildPlayerCharacter(
   const hatMat = new THREE.MeshStandardMaterial({ color: '#d4a373', roughness: 0.65 });
   const goldBuckleMat = new THREE.MeshStandardMaterial({
     color: '#fbbf24',
-    metalness: 0.85,
-    roughness: 0.25,
+    metalness: 0.42,
+    roughness: 0.28,
   });
 
   // Articulated Left & Right Legs (pivoted at hip y = 0.88)
@@ -756,14 +860,99 @@ function buildPlayerCharacter(
   crown.rotation.x = 0.1;
   visuals.add(hairBack, brim, crown);
 
-  // Fishing Rod attached to Right Arm pointing forward (-Z)
+  // Held Items attached to Right Hand Socket (0: rod, 1: key, 2: flashlight, 3: diving, 4: fish, 5: scroll)
+  const handSocket = new THREE.Group();
+  handSocket.position.set(0, -0.64, -0.1);
+  armR.add(handSocket);
+
   const rod = new THREE.Group();
-  rod.position.set(0, -0.64, -0.1);
   const rodShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.045, 2.4, 6), woodMat);
   rodShaft.rotation.x = -Math.PI / 3;
   rodShaft.position.set(0, 0.55, -0.85);
   rod.add(rodShaft);
-  armR.add(rod);
+  handSocket.add(rod);
+
+  const keyItem = new THREE.Group();
+  const keyRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.03, 6, 12), goldBuckleMat);
+  const keyShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.34, 6), goldBuckleMat);
+  keyShaft.rotation.x = Math.PI / 2;
+  keyShaft.position.z = -0.24;
+  const keyTooth = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.09), goldBuckleMat);
+  keyTooth.position.set(0, -0.04, -0.36);
+  keyItem.add(keyRing, keyShaft, keyTooth);
+  keyItem.visible = false;
+  handSocket.add(keyItem);
+
+  const flashlightItem = new THREE.Group();
+  const flBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.05, 0.42, 8),
+    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.4 })
+  );
+  flBody.rotation.x = Math.PI / 2;
+  flBody.position.z = -0.14;
+  const flLens = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.06, 0.06, 8),
+    new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#fbbf24', emissiveIntensity: 1.5 })
+  );
+  flLens.rotation.x = Math.PI / 2;
+  flLens.position.z = -0.36;
+  flashlightItem.add(flBody, flLens);
+  flashlightItem.visible = false;
+  handSocket.add(flashlightItem);
+
+  const divingItem = new THREE.Group();
+  const diveGearBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.11, 0.32, 8),
+    new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.35, metalness: 0.4 })
+  );
+  diveGearBody.rotation.x = Math.PI / 2;
+  diveGearBody.position.z = -0.12;
+  const diveValve = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 7), goldBuckleMat);
+  diveValve.position.z = -0.28;
+  divingItem.add(diveGearBody, diveValve);
+  divingItem.visible = false;
+  handSocket.add(divingItem);
+
+  const fishItem = new THREE.Group();
+  const fishBody = new THREE.Mesh(
+    new THREE.ConeGeometry(0.12, 0.44, 6),
+    new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.4 })
+  );
+  fishBody.rotation.x = -Math.PI / 2;
+  fishBody.position.z = -0.18;
+  const fishTail = new THREE.Mesh(
+    new THREE.ConeGeometry(0.09, 0.16, 4),
+    new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5 })
+  );
+  fishTail.rotation.x = Math.PI / 2;
+  fishTail.position.z = 0.04;
+  fishItem.add(fishBody, fishTail);
+  fishItem.visible = false;
+  handSocket.add(fishItem);
+
+  const scrollItem = new THREE.Group();
+  const scrollTube = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.065, 0.065, 0.46, 8),
+    new THREE.MeshStandardMaterial({
+      color: '#fef3c7',
+      emissive: '#38bdf8',
+      emissiveIntensity: 1.2,
+    })
+  );
+  scrollTube.rotation.z = Math.PI / 2;
+  scrollTube.position.z = -0.16;
+  scrollItem.add(scrollTube);
+  scrollItem.visible = false;
+  handSocket.add(scrollItem);
+
+  const heldItems: PlayerHeldItems = {
+    rod,
+    key: keyItem,
+    flashlight: flashlightItem,
+    diving: divingItem,
+    fish: fishItem,
+    scroll: scrollItem,
+  };
 
   // Contact shadow disc grounded under Andy
   const contactShadow = new THREE.Mesh(
@@ -797,9 +986,64 @@ function buildPlayerCharacter(
     armR,
     scarfTail,
     rod,
+    heldItems,
     flashlightSpot,
     ambientGlowLight,
   };
+}
+
+function createNameplateSprite(
+  label: string,
+  accentHex: string,
+  track: <T extends { dispose: () => void }>(item: T) => T
+): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 112;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.font = '700 32px Inter, system-ui, sans-serif';
+  const textW = Math.min(440, ctx.measureText(label).width);
+  const boxW = textW + 56;
+  const boxH = 62;
+  const bx = (canvas.width - boxW) * 0.5;
+  const by = (canvas.height - boxH) * 0.5;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 18);
+  ctx.fill();
+
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = accentHex;
+  ctx.stroke();
+
+  ctx.fillStyle = accentHex;
+  ctx.beginPath();
+  ctx.arc(bx + 22, by + boxH * 0.5, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, canvas.width * 0.5 + 8, canvas.height * 0.5 + 1);
+
+  const tex = track(new THREE.CanvasTexture(canvas));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+
+  const mat = track(
+    new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(3.4, 0.75, 1);
+  sprite.position.set(0, 3.25, 0);
+  return sprite;
 }
 
 function buildNpc(
@@ -853,6 +1097,68 @@ function buildNpc(
   }
 
   return g;
+}
+
+function buildGuardRig(
+  skinMat: THREE.Material,
+  woodMat: THREE.Material
+): {
+  group: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  armL: THREE.Group;
+  armR: THREE.Group;
+} {
+  const group = new THREE.Group();
+  const armorMat = new THREE.MeshStandardMaterial({ color: '#7f1d1d', roughness: 0.55, metalness: 0.25 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: '#fbbf24', roughness: 0.3, metalness: 0.45 });
+  const darkPants = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.85 });
+
+  const makeLeg = (xOff: number) => {
+    const piv = new THREE.Group();
+    piv.position.set(xOff, 0.85, 0);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.13, 0.82, 7), darkPants);
+    leg.position.y = -0.42;
+    piv.add(leg);
+    return piv;
+  };
+  const legL = makeLeg(-0.18);
+  const legR = makeLeg(0.18);
+  group.add(legL, legR);
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.32, 0.9, 8), armorMat);
+  torso.position.y = 1.3;
+  const sash = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 6, 10), trimMat);
+  sash.rotation.x = Math.PI / 2;
+  sash.position.y = 1.72;
+  group.add(torso, sash);
+
+  const makeArm = (xOff: number) => {
+    const piv = new THREE.Group();
+    piv.position.set(xOff, 1.66, 0);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.65, 6), armorMat);
+    arm.position.y = -0.32;
+    piv.add(arm);
+    return piv;
+  };
+  const armL = makeArm(-0.44);
+  const armR = makeArm(0.44);
+  group.add(armL, armR);
+
+  // Guard Spear in right hand
+  const spearShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 2.7, 6), woodMat);
+  spearShaft.position.set(0, -0.1, 0.25);
+  const spearTip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 5), trimMat);
+  spearTip.position.set(0, 1.32, 0.25);
+  armR.add(spearShaft, spearTip);
+
+  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), skinMat);
+  head.position.y = 2.02;
+  const helm = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.46, 6), trimMat);
+  helm.position.y = 2.34;
+  group.add(head, helm);
+
+  return { group, legL, legR, armL, armR };
 }
 
 function buildWoodenBoat(
@@ -910,7 +1216,10 @@ export function buildArchipelagoWorld(
   scene.add(root);
 
   const cameraOccluders: THREE.Object3D[] = [];
+  const caveOccluders: THREE.Object3D[] = [];
   const solidColliders: SolidCollider[] = [];
+  const floatingGems: { mesh: THREE.Object3D; baseY: number; speed: number; phase: number }[] = [];
+  const animatedNpcs: { group: THREE.Object3D; baseY: number; baseRotY: number; phase: number }[] = [];
 
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const disposables: { dispose: () => void }[] = [];
@@ -1004,9 +1313,9 @@ export function buildArchipelagoWorld(
 
   const sunLight = new THREE.DirectionalLight('#fff1d0', 2.05);
   sunLight.position.set(-110, 125, -190);
+  sunLight.castShadow = false;
   if (!isSoftwareGl) {
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.mapSize.set(1024, 1024);
     sunLight.shadow.camera.near = 20;
     sunLight.shadow.camera.far = 650;
     const d = 270;
@@ -1062,15 +1371,15 @@ export function buildArchipelagoWorld(
     new THREE.MeshStandardMaterial({
       color: '#fbbf24',
       emissive: '#b45309',
-      emissiveIntensity: 0.4,
-      metalness: 0.85,
-      roughness: 0.2,
+      emissiveIntensity: 0.42,
+      metalness: 0.42,
+      roughness: 0.25,
     })
   );
   const skinMat = track(new THREE.MeshStandardMaterial({ color: '#f3c6a5', roughness: 0.72 }));
 
   // --- Terrain Mesh (640 x 640 for 2.5x Archipelago) ---
-  const terrainGeo = track(new THREE.PlaneGeometry(640, 640, 210, 210));
+  const terrainGeo = track(new THREE.PlaneGeometry(640, 640, 136, 136));
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(posAttr.count * 3);
@@ -1150,17 +1459,15 @@ export function buildArchipelagoWorld(
 
   // --- Animated Rolling Swell Ocean with Foam Shimmer ---
   const waterUniforms = { uTime: { value: 0 } };
-  const waterGeo = track(new THREE.PlaneGeometry(1300, 1300, 180, 180));
+  const waterGeo = track(new THREE.PlaneGeometry(1300, 1300, 105, 105));
   waterGeo.rotateX(-Math.PI / 2);
   const waterMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: '#259eb3',
-      roughness: 0.14,
-      metalness: 0.16,
+      roughness: 0.16,
+      metalness: 0.18,
       transparent: true,
       opacity: 0.84,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.14,
     })
   );
   waterMat.onBeforeCompile = (shader) => {
@@ -1715,86 +2022,315 @@ export function buildArchipelagoWorld(
     { kind: 'circle', x: CAVE_CENTER.x + 4.5, z: CAVE_CENTER.y + 3.6, radius: 0.35, minY: mouthY - 1, maxY: mouthY + 4 }
   );
 
-  // --- SEPARATE HUGE DARK CAVERN INTERIOR (3000, 3000 — Completely hidden from archipelago!) ---
+  // --- EXPANSIVE MULTI-TIER VERTICAL CAVERN (3000, 3000): Upper Canopy Skybridges (+14.5m) -> Deep Abyss (-17m) ---
   const caveInteriorGroup = new THREE.Group();
   caveInteriorGroup.position.set(CAVE_INTERIOR_CENTER.x, 0, CAVE_INTERIOR_CENTER.y);
 
-  const cavernDome = new THREE.Mesh(
-    track(new THREE.SphereGeometry(CAVE_INTERIOR_RADIUS + 4, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56)),
-    darkCavernMat
-  );
-  cavernDome.scale.set(1, 0.42, 1);
-  cavernDome.position.y = -2;
-  caveInteriorGroup.add(cavernDome);
-
-  const cavernFloor = new THREE.Mesh(
-    track(new THREE.CircleGeometry(CAVE_INTERIOR_RADIUS + 6, 36)),
-    track(new THREE.MeshStandardMaterial({ color: '#272320', roughness: 0.94, flatShading: true }))
-  );
-  cavernFloor.rotation.x = -Math.PI / 2;
-  cavernFloor.position.y = 0;
-  caveInteriorGroup.add(cavernFloor);
-
-  // Stalagmites, rock pillars & stalactites inside the expansive dark cavern
-  const stalMat = track(new THREE.MeshStandardMaterial({ color: '#3b3532', roughness: 0.92, flatShading: true }));
-  const crystalMat = track(
+  // Tall Cathedral Cavern Vault Dome (BackSide-only = zero double overdraw, spans -24m up to +71m!)
+  const cavernDomeMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#38bdf8',
-      emissive: '#0284c7',
-      emissiveIntensity: 0.85,
-      roughness: 0.35,
+      color: '#181414',
+      roughness: 0.96,
+      flatShading: true,
+      side: THREE.BackSide,
     })
   );
-  for (let i = 0; i < 20; i++) {
+  const cavernDome = new THREE.Mesh(
+    track(new THREE.SphereGeometry(CAVE_INTERIOR_RADIUS + 8, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.62)),
+    cavernDomeMat
+  );
+  cavernDome.scale.set(1, 0.72, 1);
+  cavernDome.position.y = -24;
+  caveInteriorGroup.add(cavernDome);
+
+  // Sculpted Cavern Floor Terrain matching getTerrainHeight(3000+lx, 3000+lz) across -17m Abyss..+8.5m Cliff!
+  const caveTerrainGeo = track(new THREE.PlaneGeometry(268, 268, 60, 60));
+  caveTerrainGeo.rotateX(-Math.PI / 2);
+  const cPos = caveTerrainGeo.attributes.position as THREE.BufferAttribute;
+  const cCols = new Float32Array(cPos.count * 3);
+  const caveColHelper = new THREE.Color();
+  for (let i = 0; i < cPos.count; i++) {
+    const lx = cPos.getX(i);
+    const lz = cPos.getZ(i);
+    const hy = getTerrainHeight(CAVE_INTERIOR_CENTER.x + lx, CAVE_INTERIOR_CENTER.y + lz);
+    cPos.setY(i, hy);
+    if (hy < -10.5) {
+      caveColHelper.set('#132234'); // Deep Abyss obsidian-indigo stone
+    } else if (hy < -2.0) {
+      caveColHelper.set('#1f2630'); // Descending chasm slate
+    } else if (hy > 4.0) {
+      caveColHelper.set('#3d3833'); // Upper cliff limestone
+    } else {
+      caveColHelper.set('#2a2522'); // Mid mining gallery floor
+    }
+    cCols[i * 3] = caveColHelper.r;
+    cCols[i * 3 + 1] = caveColHelper.g;
+    cCols[i * 3 + 2] = caveColHelper.b;
+  }
+  caveTerrainGeo.setAttribute('color', new THREE.BufferAttribute(cCols, 3));
+  caveTerrainGeo.computeVertexNormals();
+  const cavernFloor = new THREE.Mesh(
+    caveTerrainGeo,
+    track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true }))
+  );
+  caveInteriorGroup.add(cavernFloor);
+
+  // Unlit Glowing Crystal Materials (Zero extra PointLights needed = 60 FPS inside cave!)
+  const stalMat = track(new THREE.MeshStandardMaterial({ color: '#3b3532', roughness: 0.92, flatShading: true }));
+  const crystalBasicMat = track(new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
+  const goldGlowBasicMat = track(new THREE.MeshBasicMaterial({ color: '#fde047' }));
+  const lanternBasicMat = track(new THREE.MeshBasicMaterial({ color: '#fbbf24' }));
+
+  // West/Mid Stone Labyrinth Divider Walls (pushed to caveOccluders ONLY, keeping raycast tiny!)
+  const mazeWalls: [number, number, number, number, number][] = [
+    [-72, -22, 20, 5, 0.25],
+    [-70, 22, 20, 5, -0.25],
+    [-44, -18, 5, 22, 0.15],
+    [-42, 16, 5, 20, -0.1],
+    [-18, -14, 22, 5, -0.3],
+    [-16, 12, 20, 5, 0.2],
+  ];
+  mazeWalls.forEach(([wx, wz, w, d, rot]) => {
+    const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(w, 14, d), stalMat);
+    wallMesh.position.set(wx, 6.2, wz);
+    wallMesh.rotation.y = rot;
+    caveInteriorGroup.add(wallMesh);
+    caveOccluders.push(wallMesh);
+    solidColliders.push({
+      kind: 'box',
+      x: CAVE_INTERIOR_CENTER.x + wx,
+      z: CAVE_INTERIOR_CENTER.y + wz,
+      halfW: w * 0.5 + 0.2,
+      halfD: d * 0.5 + 0.2,
+      rotY: rot,
+      minY: -4,
+      maxY: 16,
+    });
+  });
+
+  // High Canopy Skybridges & Vertical Timber Scaffolding (+8m..+14.5m overlooking -17m Abyss!)
+  // Helper for angled structural ramps matching getStructureFloorY mathematically
+  const addCaveRamp = (x0: number, y0: number, x1: number, y1: number, czMid: number, widthZ: number) => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = Math.hypot(dx, dy);
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(len, 0.48, widthZ), woodMat);
+    ramp.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5 - 0.24, czMid);
+    ramp.rotation.z = Math.atan2(dy, dx);
+    caveInteriorGroup.add(ramp);
+  };
+  const addPillar = (px: number, topY: number, pz: number) => {
+    const floorY = getTerrainHeight(CAVE_INTERIOR_CENTER.x + px, CAVE_INTERIOR_CENTER.y + pz) - 0.8;
+    const h = Math.max(2, topY - floorY);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, h, 6), darkWoodMat);
+    post.position.set(px, floorY + h * 0.5, pz);
+    caveInteriorGroup.add(post);
+  };
+
+  // Ramp A (-8 -> +12, y 8.4 -> 14.5) & Upper Canopy Deck (cx 12..42, cz -70..-48, y 14.5)
+  addCaveRamp(-8, 8.4, 12, 14.5, -61, 10);
+  const canopyDeck = new THREE.Mesh(new THREE.BoxGeometry(30, 0.55, 22), woodMat);
+  canopyDeck.position.set(27, 14.22, -59);
+  caveInteriorGroup.add(canopyDeck);
+  [
+    [14, -68],
+    [40, -68],
+    [14, -50],
+    [40, -50],
+  ].forEach(([px, pz]) => addPillar(px, 14.2, pz));
+
+  // Grand Suspension Skybridge (cx 23..31, cz -48..28, y 14.5 across the chasm!)
+  const skyBridge = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.52, 76), woodMat);
+  skyBridge.position.set(27, 14.24, -10);
+  caveInteriorGroup.add(skyBridge);
+  for (let bz = -44; bz <= 24; bz += 13.6) {
+    addPillar(23.4, 14.2, bz);
+    addPillar(30.6, 14.2, bz);
+    // Warm bridge lantern orbs (MeshBasicMaterial = zero light overhead)
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), lanternBasicMat);
+    orb.position.set(bz % 2 === 0 ? 23.4 : 30.6, 16.0, bz);
+    caveInteriorGroup.add(orb);
+  }
+
+  // South Skybridge Landing (+14.5m), Ramp B (+8 -> +14.5), Mid-South Deck (+8.0m) & Ramp C (+0.1 -> +8.0)
+  const southLanding = new THREE.Mesh(new THREE.BoxGeometry(24, 0.55, 20), woodMat);
+  southLanding.position.set(28, 14.22, 38);
+  caveInteriorGroup.add(southLanding);
+  addCaveRamp(-4, 8.0, 16, 14.5, 38, 8);
+  const midSouthDeck = new THREE.Mesh(new THREE.BoxGeometry(18, 0.55, 20), woodMat);
+  midSouthDeck.position.set(-13, 7.72, 38);
+  caveInteriorGroup.add(midSouthDeck);
+  addCaveRamp(-44, 0.1, -22, 8.0, 38, 8);
+  [
+    [18, 30],
+    [38, 30],
+    [18, 46],
+    [38, 46],
+  ].forEach(([px, pz]) => addPillar(px, 14.2, pz));
+  [
+    [-20, 30],
+    [-6, 30],
+    [-20, 46],
+    [-6, 46],
+  ].forEach(([px, pz]) => addPillar(px, 7.7, pz));
+
+  // Minecart Tracks along West Entry -> Mid Gallery (y sits flush with local floor)
+  for (let i = 0; i < 14; i++) {
+    const rx = -92 + i * 5.4;
+    const ry = getTerrainHeight(CAVE_INTERIOR_CENTER.x + rx, CAVE_INTERIOR_CENTER.y) + 0.08;
+    const railL = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.12, 0.14), rockMat);
+    railL.position.set(rx, ry, -0.75);
+    const railR = railL.clone();
+    railR.position.z = 0.75;
+    const sleeper = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 2.1), darkWoodMat);
+    sleeper.position.set(rx, ry - 0.04, 0);
+    caveInteriorGroup.add(railL, railR, sleeper);
+  }
+  const makeMinecart = (mx: number, mz: number, rot: number) => {
+    const my = getTerrainHeight(CAVE_INTERIOR_CENTER.x + mx, CAVE_INTERIOR_CENTER.y + mz);
+    const mc = new THREE.Group();
+    const tub = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 1.5), darkWoodMat);
+    tub.position.y = 0.75;
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.18, 1.65), rockMat);
+    rim.position.y = 1.25;
+    const goldOre = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), goldMat);
+    goldOre.position.set(0.2, 1.35, 0);
+    mc.add(tub, rim, goldOre);
+    mc.position.set(mx, my, mz);
+    mc.rotation.y = rot;
+    caveInteriorGroup.add(mc);
+    solidColliders.push({
+      kind: 'box',
+      x: CAVE_INTERIOR_CENTER.x + mx,
+      z: CAVE_INTERIOR_CENTER.y + mz,
+      halfW: 1.2,
+      halfD: 0.9,
+      rotY: rot,
+      minY: my - 1,
+      maxY: my + 2.2,
+    });
+  };
+  makeMinecart(-54, 0, 0.08);
+  makeMinecart(-26, -3, -0.45);
+
+  // Miner Desk near Entry Gallery (unlit warm lantern glow)
+  const deskY = getTerrainHeight(CAVE_INTERIOR_CENTER.x - 62, CAVE_INTERIOR_CENTER.y + 8);
+  const minerDesk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.05, 1.4), woodMat);
+  minerDesk.position.set(-62, deskY + 0.52, 8);
+  const deskLantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), lanternBasicMat);
+  deskLantern.position.set(-61.4, deskY + 1.3, 8);
+  caveInteriorGroup.add(minerDesk, deskLantern);
+
+  // Deep Abyss Luminous Crystal Lake Mirror + Towering Deep-Earth Crystal Monoliths!
+  const abyssPoolMat = track(
+    new THREE.MeshBasicMaterial({
+      color: '#0ea5e9',
+      transparent: true,
+      opacity: 0.45,
+    })
+  );
+  const abyssPool = new THREE.Mesh(new THREE.CircleGeometry(9.0, 20), abyssPoolMat);
+  abyssPool.rotation.x = -Math.PI / 2;
+  abyssPool.position.set(56, -16.72, 8);
+  caveInteriorGroup.add(abyssPool);
+
+  const abyssCrystalSpires: [number, number, number, number][] = [
+    [50, 22, 14, 1.8],
+    [72, 18, 19, 2.2],
+    [82, -16, 16, 1.9],
+    [42, -24, 13, 1.6],
+    [60, -28, 17, 2.0],
+    [34, 6, 11, 1.4],
+  ];
+  abyssCrystalSpires.forEach(([sx, sz, h, rad]) => {
+    const sy = getTerrainHeight(CAVE_INTERIOR_CENTER.x + sx, CAVE_INTERIOR_CENTER.y + sz);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 5), crystalBasicMat);
+    spire.position.set(sx, sy + h * 0.44, sz);
+    spire.rotation.z = (sx % 3 - 1) * 0.14;
+    caveInteriorGroup.add(spire);
+    solidColliders.push({
+      kind: 'circle',
+      x: CAVE_INTERIOR_CENTER.x + sx,
+      z: CAVE_INTERIOR_CENTER.y + sz,
+      radius: rad * 0.75,
+      minY: sy - 2,
+      maxY: sy + h,
+    });
+  });
+
+  // Glowing Blue Return-Wayfinder Arrows across ALL vertical levels (unlit crystal, zero PointLight lag!)
+  const wayfinderCoords: [number, number][] = [
+    [-82, 0],
+    [-48, -6],
+    [-22, 2],
+    [6, 4],
+    [32, 14],
+    [56, 8],
+    [-28, -56],
+    [-12, 26],
+  ];
+  wayfinderCoords.forEach(([wx, wz], idx) => {
+    const wy = getTerrainHeight(CAVE_INTERIOR_CENTER.x + wx, CAVE_INTERIOR_CENTER.y + wz);
+    const wf = new THREE.Group();
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 2.2, 5), darkWoodMat);
+    post.position.y = 1.1;
+    const arrowCone = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.25, 5), crystalBasicMat);
+    arrowCone.rotation.z = Math.PI / 2;
+    arrowCone.position.set(-0.2, 2.4, 0);
+    wf.add(post, arrowCone);
+    wf.position.set(wx, wy, wz);
+    caveInteriorGroup.add(wf);
+    floatingGems.push({ mesh: arrowCone, baseY: 2.4, speed: 1.5, phase: idx * 0.7 });
+  });
+
+  // Giant Cathedral Stalagmites & Hanging 28m Stalactites across the cavern rim & ceiling
+  for (let i = 0; i < 16; i++) {
     const a = i * 2.399;
-    const r = 16 + ((i * 19) % 44);
+    const r = 72 + ((i * 19) % 36);
     const sx = Math.cos(a) * r;
     const sz = Math.sin(a) * r;
-    const h = 6 + (i % 5) * 3.5;
-    const rad = 2.2 + (i % 3) * 0.8;
+    const floorH = getTerrainHeight(CAVE_INTERIOR_CENTER.x + sx, CAVE_INTERIOR_CENTER.y + sz);
+    const h = 10 + (i % 4) * 5.0;
+    const rad = 2.6 + (i % 3) * 0.9;
     const stalagmite = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 6), stalMat);
-    stalagmite.position.set(sx, h * 0.45, sz);
+    stalagmite.position.set(sx, floorH + h * 0.42, sz);
     caveInteriorGroup.add(stalagmite);
     solidColliders.push({
       kind: 'circle',
       x: CAVE_INTERIOR_CENTER.x + sx,
       z: CAVE_INTERIOR_CENTER.y + sz,
       radius: rad * 0.72,
-      minY: -2,
-      maxY: h,
+      minY: floorH - 2,
+      maxY: floorH + h,
     });
-
-    const stalactite = new THREE.Mesh(new THREE.ConeGeometry(1.4, 5.5 + (i % 3) * 2.0, 5), stalMat);
+    const stacLen = 14 + (i % 4) * 5.0;
+    const stalactite = new THREE.Mesh(new THREE.ConeGeometry(2.2 + (i % 2) * 0.7, stacLen, 5), stalMat);
     stalactite.rotation.x = Math.PI;
-    stalactite.position.set(sx * 0.85, 22 - (i % 4) * 1.5, sz * 0.85);
+    stalactite.position.set(sx * 0.72, 54 - (i % 3) * 6.0, sz * 0.72);
     caveInteriorGroup.add(stalactite);
-
-    if (i % 4 === 0) {
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), crystalMat);
-      crystal.position.set(sx + 1.8, 1.1, sz);
-      const cLight = new THREE.PointLight('#38bdf8', 1.5, 11);
-      cLight.position.set(sx + 1.8, 1.8, sz);
-      caveInteriorGroup.add(crystal, cLight);
-    }
   }
 
-  // Exit Archway on the West side of Cavern
+  // ONLY 2 Atmospheric PointLights inside the entire Cavern (Exit Warm Sun + Deep Abyss Cyan!)
+  const exitY = getTerrainHeight(CAVE_INTERIOR_CENTER.x - 108, CAVE_INTERIOR_CENTER.y);
   const exitArch = new THREE.Group();
-  exitArch.position.set(-58, 0, 0);
-  const exitLight = new THREE.PointLight('#fef3c7', 8, 22);
-  exitLight.position.set(2, 3.0, 0);
+  exitArch.position.set(-108, exitY, 0);
+  const exitLight = new THREE.PointLight('#fef3c7', 12, 34);
+  exitLight.position.set(3.5, 3.6, 0);
   const exitGlow = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.2, 5.2),
-    track(new THREE.MeshBasicMaterial({ color: '#fef3c7', side: THREE.DoubleSide, transparent: true, opacity: 0.72 }))
+    new THREE.PlaneGeometry(5.8, 6.8),
+    track(new THREE.MeshBasicMaterial({ color: '#fef3c7', side: THREE.DoubleSide, transparent: true, opacity: 0.8 }))
   );
   exitGlow.rotation.y = Math.PI / 2;
-  exitGlow.position.set(-0.5, 2.6, 0);
+  exitGlow.position.set(-0.5, 3.2, 0);
   exitArch.add(exitLight, exitGlow);
   caveInteriorGroup.add(exitArch);
 
+  const abyssCoreLight = new THREE.PointLight('#38bdf8', 18, 76);
+  abyssCoreLight.position.set(58, -7, 8);
+  caveInteriorGroup.add(abyssCoreLight);
+
   caveInteriorGroup.visible = false;
   root.add(caveInteriorGroup);
-  cameraOccluders.push(caveInteriorGroup);
 
   // Area 3 East Pier (-72, 10)
   for (let i = 0; i < 6; i++) {
@@ -1803,53 +2339,107 @@ export function buildArchipelagoWorld(
     root.add(plank);
   }
 
-  // Area 3 Bandit Camp (-205, 60)
+  // Area 3 BANDIT CAMP HQ (-205, 60) — Palisade Wall, Watchtower, Tents, Weapon Rack & Supply Crates!
   const banditCamp = new THREE.Group();
   const campY = getTerrainHeight(-205, 60);
   banditCamp.position.set(-205, campY, 60);
   const tentMat = track(new THREE.MeshStandardMaterial({ color: '#8f2d2d', roughness: 0.85 }));
-  const tent1 = new THREE.Mesh(new THREE.ConeGeometry(4.5, 3.8, 5), tentMat);
-  tent1.position.set(-6, 1.9, -4);
-  const tent2 = new THREE.Mesh(new THREE.ConeGeometry(3.4, 3.0, 5), tentMat);
-  tent2.position.set(-8, 1.5, 5);
-  banditCamp.add(tent1, tent2);
-  const campfireLight = new THREE.PointLight('#ff8c42', 6, 32);
-  campfireLight.position.set(2, 1.6, 2);
+  const crateMat = track(new THREE.MeshStandardMaterial({ color: '#a16207', roughness: 0.8 }));
+
+  // Chief Tent + 2 Guard Tents
+  const chiefTent = new THREE.Mesh(new THREE.ConeGeometry(5.2, 4.4, 6), tentMat);
+  chiefTent.position.set(-9, 2.2, -6);
+  const guardTent1 = new THREE.Mesh(new THREE.ConeGeometry(3.4, 3.1, 5), tentMat);
+  guardTent1.position.set(-10, 1.55, 7);
+  const guardTent2 = new THREE.Mesh(new THREE.ConeGeometry(3.2, 2.9, 5), tentMat);
+  guardTent2.position.set(3, 1.45, -11);
+  banditCamp.add(chiefTent, guardTent1, guardTent2);
+
+  // Wooden Watchtower overlooking East Entrance
+  const towerGrp = new THREE.Group();
+  towerGrp.position.set(-12, 0, -13);
+  [
+    [-1.4, -1.4],
+    [1.4, -1.4],
+    [-1.4, 1.4],
+    [1.4, 1.4],
+  ].forEach(([tx, tz]) => {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 6.2, 6), darkWoodMat);
+    leg.position.set(tx, 3.1, tz);
+    towerGrp.add(leg);
+  });
+  const towerDeck = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.35, 3.6), woodMat);
+  towerDeck.position.y = 5.8;
+  const towerRoof = new THREE.Mesh(new THREE.ConeGeometry(3.0, 2.0, 4), tentMat);
+  towerRoof.position.y = 8.4;
+  towerRoof.rotation.y = Math.PI / 4;
+  const towerTorch = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), warmGlowMat);
+  towerTorch.position.set(1.5, 6.8, 1.5);
+  towerGrp.add(towerDeck, towerRoof, towerTorch);
+  banditCamp.add(towerGrp);
+
+  // Bandit Map Table, Crates, Barrels & Weapon Rack
+  const stratTable = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.95, 1.6), woodMat);
+  stratTable.position.set(1.5, 0.48, -4.5);
+  const crateStack1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 1.4), crateMat);
+  crateStack1.position.set(6.5, 0.6, 8);
+  const crateStack2 = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.9, 1.0), crateMat);
+  crateStack2.position.set(7.8, 0.45, 7.2);
+  const rackPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.8, 5), darkWoodMat);
+  rackPostL.position.set(-3, 0.9, 9.5);
+  const rackPostR = rackPostL.clone();
+  rackPostR.position.x = -0.8;
+  const rackBar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5), woodMat);
+  rackBar.rotation.z = Math.PI / 2;
+  rackBar.position.set(-1.9, 1.65, 9.5);
+  banditCamp.add(stratTable, crateStack1, crateStack2, rackPostL, rackPostR, rackBar);
+
+  // Central Campfire
+  const campfireLight = new THREE.PointLight('#ff8c42', 8, 36);
+  campfireLight.position.set(0, 1.8, 1);
   banditCamp.add(campfireLight);
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.3, 6), warmGlowMat);
-  flame.position.set(2, 0.65, 2);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.5, 6), warmGlowMat);
+  flame.position.set(0, 0.75, 1);
   banditCamp.add(flame);
   flameVisuals.push({
     mesh: flame,
     light: campfireLight,
-    baseIntensity: 6,
+    baseIntensity: 8,
     baseScale: 1.0,
     phase: 2.1,
   });
+
   solidColliders.push(
-    { kind: 'circle', x: -205 - 6, z: 60 - 4, radius: 4.1, minY: campY - 1, maxY: campY + 4 },
-    { kind: 'circle', x: -205 - 8, z: 60 + 5, radius: 3.1, minY: campY - 1, maxY: campY + 4 },
-    { kind: 'circle', x: -205 + 2, z: 60 + 2, radius: 0.8, minY: campY - 1, maxY: campY + 2 }
+    { kind: 'circle', x: -205 - 9, z: 60 - 6, radius: 4.6, minY: campY - 1, maxY: campY + 5 },
+    { kind: 'circle', x: -205 - 10, z: 60 + 7, radius: 3.1, minY: campY - 1, maxY: campY + 4 },
+    { kind: 'circle', x: -205 + 3, z: 60 - 11, radius: 2.9, minY: campY - 1, maxY: campY + 4 },
+    { kind: 'box', x: -205 - 12, z: 60 - 13, halfW: 1.8, halfD: 1.8, rotY: 0, minY: campY - 1, maxY: campY + 9 },
+    { kind: 'box', x: -205 + 1.5, z: 60 - 4.5, halfW: 1.5, halfD: 0.9, rotY: 0, minY: campY - 1, maxY: campY + 2 },
+    { kind: 'circle', x: -205 + 7, z: 60 + 7.6, radius: 1.3, minY: campY - 1, maxY: campY + 2 },
+    { kind: 'circle', x: -205, z: 60 + 1, radius: 0.9, minY: campY - 1, maxY: campY + 2 }
   );
-  for (let i = 0; i < 12; i++) {
-    const angle = 1.6 + i * 0.34;
-    const sx = Math.cos(angle) * 12;
-    const sz = Math.sin(angle) * 12;
-    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 3.4, 5), darkWoodMat);
-    stake.position.set(sx, 1.6, sz);
+
+  // Full Wooden Palisade Perimeter (radius 18) leaving wide East gateway (angle near 0) open!
+  for (let i = 0; i < 28; i++) {
+    const angle = (i / 28) * Math.PI * 2;
+    if (Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) < 0.38) continue; // open East Gate
+    const sx = Math.cos(angle) * 18;
+    const sz = Math.sin(angle) * 18;
+    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 4.2, 6), darkWoodMat);
+    stake.position.set(sx, 2.0, sz);
     banditCamp.add(stake);
     solidColliders.push({
       kind: 'circle',
       x: -205 + sx,
       z: 60 + sz,
-      radius: 0.42,
+      radius: 0.58,
       minY: campY - 1,
-      maxY: campY + 4,
+      maxY: campY + 5,
     });
   }
   root.add(banditCamp);
 
-  // --- Area 4: Red-Cracked Underwater Trench & Sunken Ruins ---
+  // --- Area 4: EXPANDED DEEP TRENCH (-28m) & MULTI-ROOM ANCIENT SUNKEN TEMPLE RUINS ---
   const underwaterCrackLights: THREE.PointLight[] = [];
   const grandTreeCrackMats: THREE.MeshStandardMaterial[] = [];
   const grandTreeBasicVeins: THREE.MeshBasicMaterial[] = [];
@@ -1866,83 +2456,132 @@ export function buildArchipelagoWorld(
 
   const veinPaths = [
     [
-      new THREE.Vector3(126, -12.2, -24),
-      new THREE.Vector3(110, -13.1, -38),
-      new THREE.Vector3(88, -10.5, -62),
-      new THREE.Vector3(58, -6.5, -98),
+      new THREE.Vector3(148, -24.5, -24),
+      new THREE.Vector3(120, -27.5, -45),
+      new THREE.Vector3(92, -23.0, -76),
+      new THREE.Vector3(58, -11.5, -112),
     ],
     [
-      new THREE.Vector3(94, -12.0, -16),
-      new THREE.Vector3(116, -12.8, -48),
-      new THREE.Vector3(92, -9.8, -82),
+      new THREE.Vector3(96, -24.0, -18),
+      new THREE.Vector3(124, -27.0, -56),
+      new THREE.Vector3(102, -19.5, -92),
     ],
   ];
   for (const pts of veinPaths) {
     const curve = new THREE.CatmullRomCurve3(pts);
-    const tubeGeo = track(new THREE.TubeGeometry(curve, 32, 1.1, 6, false));
+    const tubeGeo = track(new THREE.TubeGeometry(curve, 34, 1.35, 6, false));
     const tube = new THREE.Mesh(tubeGeo, crackMat);
     root.add(tube);
   }
-  const uLight1 = new THREE.PointLight('#ff334b', 16, 65);
-  uLight1.position.set(112, -9.0, -38);
-  const uLight2 = new THREE.PointLight('#ff334b', 12, 55);
-  uLight2.position.set(94, -8.5, -58);
-  root.add(uLight1, uLight2);
+  const uLight1 = new THREE.PointLight('#ff334b', 22, 90);
+  uLight1.position.set(120, -21.0, -45);
+  const uLight2 = new THREE.PointLight('#ff334b', 16, 75);
+  uLight2.position.set(96, -18.5, -66);
+  const uTempleLight = new THREE.PointLight('#38bdf8', 14, 52);
+  uTempleLight.position.set(120, -20.5, -45);
+  root.add(uLight1, uLight2, uTempleLight);
   underwaterCrackLights.push(uLight1, uLight2);
 
-  // Sunken Ancient Ruins Pedestal in Area 4 (120, -45)
+  // Multi-Room Sunken Ancient Temple Ruins in Area 4 (120, -45)
   const ruinsY = getTerrainHeight(120, -45);
   const ruinsGroup = new THREE.Group();
   ruinsGroup.position.set(120, ruinsY, -45);
-  const altarBase = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 0.8, 8), rockMat);
-  altarBase.position.y = 0.4;
-  ruinsGroup.add(altarBase);
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3 + 0.3;
-    const cx = Math.cos(a) * 6.2;
-    const cz = Math.sin(a) * 6.2;
+  const templeFloor = new THREE.Mesh(new THREE.BoxGeometry(34, 0.8, 34), rockMat);
+  templeFloor.position.y = 0.25;
+  ruinsGroup.add(templeFloor);
+
+  // Outer Sanctuary Walls with wide open swim-through doorways on all 4 sides
+  const addRuinsWall = (lx: number, lz: number, w: number, h: number, d: number) => {
+    const wm = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), rockMat);
+    wm.position.set(lx, h * 0.5 + 0.5, lz);
+    ruinsGroup.add(wm);
+    solidColliders.push({
+      kind: 'box',
+      x: 120 + lx,
+      z: -45 + lz,
+      halfW: w * 0.5 + 0.1,
+      halfD: d * 0.5 + 0.1,
+      rotY: 0,
+      minY: ruinsY - 1,
+      maxY: ruinsY + h + 1,
+    });
+  };
+  // North & South Outer Walls (leaving center 6.5m arch open)
+  addRuinsWall(-10, -16, 12, 9.5, 1.8);
+  addRuinsWall(10, -16, 12, 9.5, 1.8);
+  addRuinsWall(-10, 16, 12, 9.5, 1.8);
+  addRuinsWall(10, 16, 12, 9.5, 1.8);
+  // West & East Outer Walls (leaving center 6.5m arch open)
+  addRuinsWall(-16, -10, 1.8, 9.5, 12);
+  addRuinsWall(-16, 10, 1.8, 9.5, 12);
+  addRuinsWall(16, -10, 1.8, 9.5, 12);
+  addRuinsWall(16, 10, 1.8, 9.5, 12);
+  // Inner Sanctum Chamber Walls housing Sacred Scroll!
+  addRuinsWall(-5.2, -5.5, 5.2, 8.2, 1.4);
+  addRuinsWall(5.2, -5.5, 5.2, 8.2, 1.4);
+  addRuinsWall(-5.2, 5.5, 5.2, 8.2, 1.4);
+  addRuinsWall(5.2, 5.5, 5.2, 8.2, 1.4);
+
+  // Broken Roof Lintels & Carved Pillars
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const cx = Math.cos(a) * 10.5;
+    const cz = Math.sin(a) * 10.5;
     const col = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.55, 5.5 + (i % 2) * 1.8, 6),
+      new THREE.CylinderGeometry(0.55, 0.7, 9.2 + (i % 2) * 2.4, 7),
       rockMat
     );
-    col.position.set(cx, 2.7, cz);
+    col.position.set(cx, 4.8, cz);
     ruinsGroup.add(col);
     solidColliders.push({
       kind: 'circle',
       x: 120 + cx,
       z: -45 + cz,
-      radius: 0.72,
+      radius: 0.82,
       minY: ruinsY - 1,
-      maxY: ruinsY + 8,
+      maxY: ruinsY + 12,
     });
   }
+  const altarBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, 0.9, 8), rockMat);
+  altarBase.position.y = 0.9;
+  ruinsGroup.add(altarBase);
   solidColliders.push({
     kind: 'circle',
     x: 120,
     z: -45,
-    radius: 2.2,
+    radius: 2.4,
     minY: ruinsY - 1,
-    maxY: ruinsY + 2,
+    maxY: ruinsY + 2.5,
   });
   root.add(ruinsGroup);
 
-  // Bubble Air Vents (Area 4)
+  // Sunken Wooden Shipwreck on West Shelf of Area 4 (84, -26)
+  const sunkenShip = buildWoodenBoat(darkWoodMat, rockMat, false);
+  const shipY = getTerrainHeight(84, -26);
+  sunkenShip.position.set(84, shipY + 0.5, -26);
+  sunkenShip.rotation.set(0.18, 0.95, -0.34);
+  sunkenShip.scale.setScalar(1.45);
+  root.add(sunkenShip);
+
+  // 5 Bubble Air Vents across deep Area 4 Trench & Temple Rooms
   const bubbleVents: BubbleVent[] = [
-    { position: new THREE.Vector3(100, getTerrainHeight(100, -25), -25), radius: 5.0 },
-    { position: new THREE.Vector3(122, getTerrainHeight(122, -38), -38), radius: 5.0 },
-    { position: new THREE.Vector3(105, getTerrainHeight(105, -56), -56), radius: 5.0 },
+    { position: new THREE.Vector3(96, getTerrainHeight(96, -24), -24), radius: 5.5 },
+    { position: new THREE.Vector3(120, ruinsY + 0.8, -37), radius: 5.5 },
+    { position: new THREE.Vector3(144, getTerrainHeight(144, -46), -46), radius: 5.5 },
+    { position: new THREE.Vector3(114, getTerrainHeight(114, -72), -72), radius: 5.5 },
+    { position: new THREE.Vector3(88, getTerrainHeight(88, -55), -55), radius: 5.5 },
   ];
-  const bubbleGeo = track(new THREE.SphereGeometry(0.24, 6, 6));
+  const bubbleGeo = track(new THREE.SphereGeometry(0.26, 6, 6));
   const bubbleMat = track(
     new THREE.MeshStandardMaterial({
       color: '#a5f3fc',
       emissive: '#38bdf8',
-      emissiveIntensity: 0.7,
+      emissiveIntensity: 0.75,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.8,
     })
   );
-  const bubbleParticles = new THREE.InstancedMesh(bubbleGeo, bubbleMat, 60);
+  const bubbleParticles = new THREE.InstancedMesh(bubbleGeo, bubbleMat, 75);
   bubbleParticles.frustumCulled = false;
   root.add(bubbleParticles);
 
@@ -2167,7 +2806,7 @@ export function buildArchipelagoWorld(
       color: '#fbbf24',
       emissive: '#d97706',
       emissiveIntensity: 0.7,
-      metalness: 0.7,
+      metalness: 0.42,
       roughness: 0.3,
     })
   );
@@ -2192,13 +2831,36 @@ export function buildArchipelagoWorld(
     tile.rotation.y = -a;
     sacredTileGroup.add(tile);
   }
-  // Stepped Sacred Stone Path from Southern Dock up to Guardian Gate (z = -102 -> -124)
-  for (let i = 0; i < 11; i++) {
-    const tz = -102 - i * 2.1;
+  // Stepped Sacred Stone Stairway from Southern Shore up to Guardian Gate (z = -96 -> -122) + Lantern Posts
+  for (let i = 0; i < 15; i++) {
+    const tz = -96 - i * 1.85;
     const ty = getTerrainHeight(10, tz);
-    const tile = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.24, 1.75), i % 2 === 0 ? sacredStoneMat : sacredTrimMat);
-    tile.position.set(10, ty + 0.1, tz);
+    const tile = new THREE.Mesh(
+      new THREE.BoxGeometry(5.6, 0.36, 1.95),
+      i % 2 === 0 ? sacredStoneMat : sacredTrimMat
+    );
+    tile.position.set(10, ty + 0.14, tz);
     tile.receiveShadow = true;
+    sacredTileGroup.add(tile);
+    if (i % 4 === 0) {
+      for (const side of [-3.2, 3.2]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 2.3, 6), sacredStoneMat);
+        post.position.set(10 + side, ty + 1.15, tz);
+        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), warmGlowMat);
+        orb.position.set(10 + side, ty + 2.45, tz);
+        sacredTileGroup.add(post, orb);
+      }
+    }
+  }
+  // Connecting Sacred Walkways along Lower Ridge toward Western Cliff Trail (-46..-10)
+  for (let i = 0; i < 14; i++) {
+    const t = i / 13;
+    const tx = THREE.MathUtils.lerp(4, -42, t);
+    const tz = THREE.MathUtils.lerp(-116, -150, t);
+    const ty = getTerrainHeight(tx, tz);
+    const tile = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.28, 2.4), i % 2 === 0 ? sacredStoneMat : sacredTrimMat);
+    tile.position.set(tx, ty + 0.12, tz);
+    tile.rotation.y = 0.65;
     sacredTileGroup.add(tile);
   }
   // Carved Stone Stepping Tiles along Western Secret Cliff Trail
@@ -2415,7 +3077,7 @@ export function buildArchipelagoWorld(
     if (
       ty > 2.2 &&
       Math.hypot(tx - CAVE_CENTER.x, tz - CAVE_CENTER.y) > 12 &&
-      Math.hypot(tx + 205, tz - 60) > 18
+      Math.hypot(tx + 205, tz - 60) > 28
     ) {
       treeCoords.push([tx, ty, tz]);
     }
@@ -2424,7 +3086,7 @@ export function buildArchipelagoWorld(
   for (let i = 0; i < 65; i++) {
     const a = i * 2.39996;
     const r = 24 + ((i * 19) % 50);
-    const base = i < 45 ? { x: 30, z: 145 } : { x: 145, z: -80 };
+    const base = i < 45 ? { x: 30, z: 145 } : { x: 155, z: -108 };
     const tx = base.x + Math.cos(a) * r;
     const tz = base.z + Math.sin(a) * r;
     const ty = getTerrainHeight(tx, tz);
@@ -2609,29 +3271,57 @@ export function buildArchipelagoWorld(
   bushes.computeBoundingSphere();
   root.add(bushes);
 
-  // 5. Underwater Kelp Stalks in Area 4 Trench (45 instances)
-  const kelpGeo = track(new THREE.CylinderGeometry(0.12, 0.22, 4.5, 5));
-  kelpGeo.translate(0, 2.25, 0);
+  // 5. Lush Underwater Ecosystem: Giant Kelp Stalks (85) + Colorful Coral Reefs & Sea Crystals (90)
+  const kelpGeo = track(new THREE.CylinderGeometry(0.14, 0.28, 7.2, 5));
+  kelpGeo.translate(0, 3.6, 0);
   const kelpMat = track(
     new THREE.MeshStandardMaterial({ color: '#1b6b5a', emissive: '#0f3d33', roughness: 0.7 })
   );
-  applySwayShader(kelpMat, 0.14, 1.45, 0.18);
-  const kelpMesh = new THREE.InstancedMesh(kelpGeo, kelpMat, 45);
-  for (let i = 0; i < 45; i++) {
-    const a = i * 2.4;
-    const r = 6 + (i % 34);
+  applySwayShader(kelpMat, 0.16, 1.45, 0.2);
+  const kelpMesh = new THREE.InstancedMesh(kelpGeo, kelpMat, 85);
+  for (let i = 0; i < 85; i++) {
+    const a = i * 2.399;
+    const r = 10 + ((i * 17) % 62);
     const kx = TRENCH_CENTER.x + Math.cos(a) * r;
     const kz = TRENCH_CENTER.y + Math.sin(a) * r;
     const ky = getTerrainHeight(kx, kz);
+    if (ky > -4.0) continue;
     dummy.position.set(kx, ky, kz);
-    dummy.rotation.set(Math.sin(i) * 0.1, i, Math.cos(i) * 0.1);
-    dummy.scale.setScalar(0.8 + (i % 4) * 0.3);
+    dummy.rotation.set(Math.sin(i) * 0.08, i, Math.cos(i) * 0.08);
+    dummy.scale.setScalar(0.7 + (i % 5) * 0.28);
     dummy.updateMatrix();
     kelpMesh.setMatrixAt(i, dummy.matrix);
   }
   kelpMesh.instanceMatrix.needsUpdate = true;
   kelpMesh.computeBoundingSphere();
   root.add(kelpMesh);
+
+  // Colorful Underwater Coral Clusters across seabed & Area 4 Trench
+  const coralGeo = track(new THREE.DodecahedronGeometry(0.95, 0));
+  const coralMat = track(
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, flatShading: true })
+  );
+  const coralMesh = new THREE.InstancedMesh(coralGeo, coralMat, 90);
+  const coralPalette = ['#fb7185', '#f472b6', '#2dd4bf', '#fbbf24', '#c084fc', '#fb923c'];
+  const coralTint = new THREE.Color();
+  for (let i = 0; i < 90; i++) {
+    const a = i * 2.13;
+    const r = 14 + ((i * 23) % 60);
+    const cx = TRENCH_CENTER.x + Math.cos(a) * r;
+    const cz = TRENCH_CENTER.y + Math.sin(a) * r;
+    const cy = getTerrainHeight(cx, cz);
+    dummy.position.set(cx, cy + 0.35, cz);
+    dummy.rotation.set(i * 0.4, i * 0.9, 0);
+    dummy.scale.set(0.8 + (i % 3) * 0.45, 0.7 + (i % 4) * 0.45, 0.8 + (i % 3) * 0.45);
+    dummy.updateMatrix();
+    coralMesh.setMatrixAt(i, dummy.matrix);
+    coralTint.set(coralPalette[i % coralPalette.length]);
+    coralMesh.setColorAt(i, coralTint);
+  }
+  coralMesh.instanceMatrix.needsUpdate = true;
+  if (coralMesh.instanceColor) coralMesh.instanceColor.needsUpdate = true;
+  coralMesh.computeBoundingSphere();
+  root.add(coralMesh);
 
   // --- VFX: Thin Flowing Wind Wisps ---
   const windWisps: WindWisp[] = [];
@@ -2735,23 +3425,29 @@ export function buildArchipelagoWorld(
   }
 
   const fishSchools: AnimatedFish[] = [];
-  const fishMat = track(
-    new THREE.MeshStandardMaterial({ color: '#fb923c', emissive: '#f59e0b', emissiveIntensity: 0.2 })
+  const fishPalette = ['#fb923c', '#38bdf8', '#fde047', '#f472b6', '#2dd4bf'];
+  const fishMats = fishPalette.map((hex) =>
+    track(new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.22 }))
   );
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 72; i++) {
     const fg = new THREE.Group();
-    const fBody = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.55, 5), fishMat);
+    const fBody = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 5), fishMats[i % fishMats.length]);
     fBody.rotation.x = Math.PI / 2;
     fg.add(fBody);
     root.add(fg);
-    const zone = i < 14 ? { x: 25, z: 212 } : i < 26 ? { x: -20, z: 30 } : { x: 110, z: -35 };
+    const zone =
+      i < 16
+        ? { x: 25, z: 212, depth: -0.6 }
+        : i < 30
+          ? { x: -20, z: 30, depth: -1.8 }
+          : { x: 120 + ((i % 5) - 2) * 16, z: -45 + ((i % 4) - 1.5) * 15, depth: -5.5 - (i % 6) * 3.2 };
     fishSchools.push({
       group: fg,
       cx: zone.x + ((i * 7) % 16) - 8,
       cz: zone.z + ((i * 11) % 16) - 8,
-      cy: i >= 26 ? -5.0 - (i % 4) : -0.45,
-      radius: 3.0 + (i % 4) * 1.4,
-      speed: 0.9 + (i % 3) * 0.35,
+      cy: zone.depth,
+      radius: 3.5 + (i % 4) * 1.8,
+      speed: 0.8 + (i % 3) * 0.32,
       phase: i * 0.7,
     });
   }
@@ -2771,7 +3467,7 @@ export function buildArchipelagoWorld(
     }
   });
 
-  // --- OCEAN LANDMARKS & LIFE (Sea Stacks, Floating Buoys & Leaping Sea Creatures) ---
+  // --- OCEAN LANDMARKS & LIFE (Sea Stacks, Floating Buoys & Dolphins / Mantas / Glowing Jellyfish) ---
   const seaStackCoords: [number, number, number][] = [
     [-68, 72, 1.3],
     [76, 36, 1.5],
@@ -2836,15 +3532,28 @@ export function buildArchipelagoWorld(
 
   const seaCreatures: SeaCreature[] = [];
   const dolphinMat = track(new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35 }));
-  const creatureCenters: [number, number][] = [
+  const mantaMat = track(
+    new THREE.MeshStandardMaterial({ color: '#1e3a8a', emissive: '#0284c7', emissiveIntensity: 0.35, roughness: 0.4 })
+  );
+  const jellyMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#f0abfc',
+      emissive: '#d946ef',
+      emissiveIntensity: 1.25,
+      transparent: true,
+      opacity: 0.85,
+    })
+  );
+
+  // Dolphins in Area 2 surface
+  [
     [-35, 25],
     [18, 10],
     [-18, -58],
     [52, -45],
     [-55, -28],
     [72, 42],
-  ];
-  creatureCenters.forEach(([cx, cz], i) => {
+  ].forEach(([cx, cz], i) => {
     const dg = new THREE.Group();
     const body = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.8, 6), dolphinMat);
     body.rotation.x = Math.PI / 2;
@@ -2856,9 +3565,70 @@ export function buildArchipelagoWorld(
       group: dg,
       cx,
       cz,
+      baseY: WATER_Y,
       radius: 8 + (i % 3) * 4,
       speed: 0.75 + (i % 2) * 0.25,
       phase: i * 1.5,
+      kind: 'dolphin',
+    });
+  });
+
+  // Underwater Manta Rays & Glowing Jellyfish in Area 4 Deep Trench
+  [
+    [108, -32, -12],
+    [132, -52, -16],
+    [118, -64, -10],
+    [98, -48, -19],
+  ].forEach(([cx, cz, baseY], i) => {
+    const mg = new THREE.Group();
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 1.7), mantaMat);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.02, 1.8, 4), mantaMat);
+    tail.rotation.x = Math.PI / 2;
+    tail.position.z = 1.4;
+    mg.add(wing, tail);
+    root.add(mg);
+    seaCreatures.push({
+      group: mg,
+      cx,
+      cz,
+      baseY,
+      radius: 14 + i * 3,
+      speed: 0.42 + (i % 2) * 0.14,
+      phase: i * 1.8,
+      kind: 'manta',
+    });
+  });
+
+  [
+    [115, -36, -15],
+    [128, -38, -20],
+    [104, -56, -18],
+    [136, -62, -13],
+    [94, -30, -11],
+    [122, -26, -17],
+  ].forEach(([cx, cz, baseY], i) => {
+    const jg = new THREE.Group();
+    const bell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.65, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      jellyMat
+    );
+    for (let t = 0; t < 4; t++) {
+      const ta = (t / 4) * Math.PI * 2;
+      const tent = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.02, 1.35, 4), jellyMat);
+      tent.position.set(Math.cos(ta) * 0.3, -0.7, Math.sin(ta) * 0.3);
+      jg.add(tent);
+    }
+    jg.add(bell);
+    root.add(jg);
+    seaCreatures.push({
+      group: jg,
+      cx,
+      cz,
+      baseY,
+      radius: 3.0,
+      speed: 0.22,
+      phase: i * 1.1,
+      kind: 'jelly',
     });
   });
 
@@ -2924,9 +3694,6 @@ export function buildArchipelagoWorld(
     root.add(mesh);
     interactables.push({ ...item, mesh });
   };
-
-  const floatingGems: { mesh: THREE.Object3D; baseY: number; speed: number; phase: number }[] = [];
-  const animatedNpcs: { group: THREE.Object3D; baseY: number; baseRotY: number; phase: number }[] = [];
 
   // --- Embedded Story 1: Washed-Up Wreck & Claire's Picnic Basket on Spawn Beach ---
   const wreckGroup = new THREE.Group();
@@ -3003,11 +3770,13 @@ export function buildArchipelagoWorld(
     maxY: boardY + 3,
   });
 
-  // NPCs (with living idle breath & gentle look-around motion)
+  // NPCs (with living idle breath, gentle look-around motion & Floating Nameplates!)
   const addLivingNpc = (
     id: string,
     type: InteractableItem['type'],
     label: string,
+    displayName: string,
+    accentHex: string,
     pos: THREE.Vector3,
     radius: number,
     mesh: THREE.Group,
@@ -3015,6 +3784,7 @@ export function buildArchipelagoWorld(
     phase: number
   ) => {
     mesh.rotation.y = rotY;
+    mesh.add(createNameplateSprite(displayName, accentHex, track));
     registerInteractable({ id, type, label, position: pos, radius }, mesh);
     animatedNpcs.push({ group: mesh, baseY: pos.y, baseRotY: rotY, phase });
   };
@@ -3023,6 +3793,8 @@ export function buildArchipelagoWorld(
     'npc_mayor',
     'npc_mayor',
     GAME_TEXTS.interactables.npc_mayor,
+    GAME_TEXTS.npcNames.mayor,
+    '#fbbf24',
     new THREE.Vector3(33, getTerrainHeight(33, 134), 134),
     4.5,
     buildNpc(skinMat, 0x3d405b, 0xf4a261, 0xfbbf24),
@@ -3034,6 +3806,8 @@ export function buildArchipelagoWorld(
     'npc_market',
     'npc_market',
     GAME_TEXTS.interactables.npc_market,
+    GAME_TEXTS.npcNames.market,
+    '#2dd4bf',
     new THREE.Vector3(10, marketY, 149),
     4.5,
     buildNpc(skinMat, 0xe76f51, null, 0xf4d35e),
@@ -3045,6 +3819,8 @@ export function buildArchipelagoWorld(
     'npc_bandit',
     'npc_bandit',
     GAME_TEXTS.interactables.npc_bandit,
+    GAME_TEXTS.npcNames.bandit,
+    '#f97316',
     new THREE.Vector3(-200, campY, 60),
     4.8,
     buildNpc(skinMat, 0x5c2020, 0x1e1e1e, 0xd97706),
@@ -3056,6 +3832,8 @@ export function buildArchipelagoWorld(
     'npc_guardian',
     'npc_guardian',
     GAME_TEXTS.interactables.npc_guardian,
+    GAME_TEXTS.npcNames.guardian,
+    '#fb7185',
     new THREE.Vector3(10, getTerrainHeight(10, -112), -112),
     5.5,
     buildNpc(skinMat, 0x264653, 0xe9c46a, 0xef233c),
@@ -3067,6 +3845,8 @@ export function buildArchipelagoWorld(
     'story_villager_well',
     'story_villager',
     GAME_TEXTS.interactables.story_villager_well,
+    GAME_TEXTS.npcNames.villagerWell,
+    '#38bdf8',
     new THREE.Vector3(24, getTerrainHeight(24, 145), 145),
     4.0,
     buildNpc(skinMat, 0x0d9488, 0xfde68a, 0xffffff),
@@ -3078,12 +3858,107 @@ export function buildArchipelagoWorld(
     'story_villager_pier',
     'story_villager',
     GAME_TEXTS.interactables.story_villager_pier,
+    GAME_TEXTS.npcNames.villagerPier,
+    '#38bdf8',
     new THREE.Vector3(-12, getTerrainHeight(-12, 102), 102),
     4.2,
     buildNpc(skinMat, 0x0284c7, 0xd97706, 0xfef08a),
     -0.6,
     5.2
   );
+
+  // Area 5 Lively Villagers along the Sacred Stone Stairs & Shrine Plaza
+  const area5VillagerSpecs: [string, string, number, number, number, number, number][] = [
+    ['area5_villager_0', GAME_TEXTS.npcNames.area5Villager1, 4.5, -104, 0x9f1239, 0xfde68a, 0.3],
+    ['area5_villager_1', GAME_TEXTS.npcNames.area5Villager2, 16.5, -114, 0x7c3aed, 0xfbcfe8, -0.5],
+    ['area5_villager_2', GAME_TEXTS.npcNames.area5Villager3, -8.5, -118, 0x0f766e, 0xfef08a, 0.7],
+  ];
+  area5VillagerSpecs.forEach(([vid, vName, vx, vz, shirt, hat, rot], idx) => {
+    addLivingNpc(
+      vid,
+      'story_villager',
+      GAME_TEXTS.interactables.area5_villager,
+      vName,
+      '#fbcfe8',
+      new THREE.Vector3(vx, getTerrainHeight(vx, vz), vz),
+      4.2,
+      buildNpc(skinMat, shirt, hat, 0xfbbf24),
+      rot,
+      idx * 1.4
+    );
+  });
+
+  // Area 5 Patrol & Static Guards (AI chasing/expelling intruders!)
+  const guards: GuardNpc[] = [];
+  const guardConfigs: {
+    id: string;
+    name: string;
+    mode: 'static' | 'roaming';
+    pts: [number, number][];
+    yaw: number;
+  }[] = [
+    { id: 'guard_s1', name: GAME_TEXTS.npcNames.guardStatic, mode: 'static', pts: [[4, -118]], yaw: 0.2 },
+    { id: 'guard_s2', name: GAME_TEXTS.npcNames.guardStatic, mode: 'static', pts: [[16, -118]], yaw: -0.2 },
+    {
+      id: 'guard_r1',
+      name: GAME_TEXTS.npcNames.guardPatrol,
+      mode: 'roaming',
+      pts: [
+        [-4, -108],
+        [24, -108],
+        [22, -124],
+        [-6, -124],
+      ],
+      yaw: 0,
+    },
+    {
+      id: 'guard_r2',
+      name: GAME_TEXTS.npcNames.guardPatrol,
+      mode: 'roaming',
+      pts: [
+        [-16, -132],
+        [-36, -146],
+        [-24, -158],
+        [-8, -142],
+      ],
+      yaw: 0.6,
+    },
+    {
+      id: 'guard_r3',
+      name: GAME_TEXTS.npcNames.guardPatrol,
+      mode: 'roaming',
+      pts: [
+        [26, -128],
+        [36, -148],
+        [20, -156],
+      ],
+      yaw: -0.5,
+    },
+  ];
+  guardConfigs.forEach((gc) => {
+    const rig = buildGuardRig(skinMat, woodMat);
+    const startPt = gc.pts[0];
+    const startY = getTerrainHeight(startPt[0], startPt[1]);
+    rig.group.position.set(startPt[0], startY, startPt[1]);
+    rig.group.rotation.y = gc.yaw;
+    rig.group.add(createNameplateSprite(gc.name, '#ef4444', track));
+    root.add(rig.group);
+    guards.push({
+      id: gc.id,
+      name: gc.name,
+      group: rig.group,
+      legL: rig.legL,
+      legR: rig.legR,
+      armL: rig.armL,
+      armR: rig.armR,
+      mode: gc.mode,
+      homePos: new THREE.Vector3(startPt[0], startY, startPt[1]),
+      homeYaw: gc.yaw,
+      waypoints: gc.pts.map(([wx, wz]) => new THREE.Vector3(wx, getTerrainHeight(wx, wz), wz)),
+      waypointIdx: 1 % gc.pts.length,
+      walkPhase: 0,
+    });
+  });
 
   // Cave Entrance & Exit Portals
   registerInteractable(
@@ -3102,8 +3977,8 @@ export function buildArchipelagoWorld(
       id: 'cave_exit',
       type: 'cave_exit',
       label: GAME_TEXTS.interactables.cave_exit,
-      position: new THREE.Vector3(CAVE_INTERIOR_CENTER.x - 55, 0.8, CAVE_INTERIOR_CENTER.y),
-      radius: 5.5,
+      position: new THREE.Vector3(CAVE_INTERIOR_CENTER.x - 104, exitY + 0.8, CAVE_INTERIOR_CENTER.y),
+      radius: 6.8,
     },
     new THREE.Group()
   );
@@ -3129,8 +4004,8 @@ export function buildArchipelagoWorld(
       new THREE.BoxGeometry(1.46, 0.14, 1.04),
       new THREE.MeshStandardMaterial({
         color: trimHex,
-        metalness: 0.8,
-        roughness: 0.2,
+        metalness: 0.42,
+        roughness: 0.25,
         emissive: trimHex,
         emissiveIntensity: rarity === 'normal' ? 0.3 : 1.1,
       })
@@ -3287,21 +4162,38 @@ export function buildArchipelagoWorld(
     );
   }
 
-  // Area 2: Randomized Drifting Ocean Fleet (3 Chest Boats + 7 Empty Boats = 10 Drifting Boats!)
+  // Bandit Camp Chest inside HQ (-210, 62)
+  {
+    const c = makeChest('rare');
+    registerInteractable(
+      {
+        id: 'bandit_chest',
+        type: 'prospect_chest',
+        rarity: 'rare',
+        label: GAME_TEXTS.interactables.bandit_chest,
+        position: new THREE.Vector3(-210, campY + 0.1, 62),
+        radius: 4.2,
+        chestVisuals: c.visuals,
+      },
+      c.group
+    );
+  }
+
+  // Area 2: Wide-Spread Randomized Drifting Ocean Fleet (3 Chest Boats + 9 Empty Boats = 12 Boats!)
   const driftingBoats: DriftingBoat[] = [];
   const candidateOceanSpots: [number, number][] = [
-    [-55, 15],
-    [25, -20],
-    [-30, -80],
-    [-42, 48],
-    [52, 22],
-    [-68, -42],
-    [15, -52],
-    [68, -18],
-    [-12, 24],
-    [45, 58],
-    [-88, -15],
-    [82, -55],
+    [-72, 22],
+    [48, -14],
+    [-44, -92],
+    [-88, 92],
+    [98, 64],
+    [-112, -88],
+    [48, -112],
+    [92, 18],
+    [-18, 42],
+    [135, 36],
+    [-128, 128],
+    [155, -22],
   ];
   // Shuffle candidate spots cleanly each new game session!
   for (let i = candidateOceanSpots.length - 1; i > 0; i--) {
@@ -3310,7 +4202,7 @@ export function buildArchipelagoWorld(
     candidateOceanSpots[i] = candidateOceanSpots[j];
     candidateOceanSpots[j] = tmp;
   }
-  const fleetSpots = candidateOceanSpots.slice(0, 10);
+  const fleetSpots = candidateOceanSpots;
   fleetSpots.forEach(([gx, gz], idx) => {
     const hasChest = idx < 3;
     const gb = buildWoodenBoat(darkWoodMat, rockMat, hasChest);
@@ -3340,8 +4232,8 @@ export function buildArchipelagoWorld(
         baseX: gx,
         baseZ: gz,
         heading,
-        driftRadius: 3.2 + (idx % 3) * 1.4,
-        speed: 0.25 + (idx % 3) * 0.08,
+        driftRadius: 4.5 + (idx % 3) * 1.8,
+        speed: 0.24 + (idx % 3) * 0.08,
         phase: idx * 1.7,
         interactable: item,
       });
@@ -3353,55 +4245,63 @@ export function buildArchipelagoWorld(
         baseX: gx,
         baseZ: gz,
         heading,
-        driftRadius: 3.8 + (idx % 4) * 1.2,
-        speed: 0.2 + (idx % 4) * 0.06,
+        driftRadius: 5.0 + (idx % 4) * 1.6,
+        speed: 0.18 + (idx % 4) * 0.06,
         phase: idx * 1.1,
       });
     }
   });
 
-  // Area 3: 5 Cave Gold Coin Treasures INSIDE the Huge Dark Cavern (3000, 3000)
-  const caveTreasureCoords: [number, number][] = [
-    [CAVE_INTERIOR_CENTER.x - 24, CAVE_INTERIOR_CENTER.y - 22],
-    [CAVE_INTERIOR_CENTER.x + 6, CAVE_INTERIOR_CENTER.y - 38],
-    [CAVE_INTERIOR_CENTER.x + 36, CAVE_INTERIOR_CENTER.y - 6],
-    [CAVE_INTERIOR_CENTER.x + 22, CAVE_INTERIOR_CENTER.y + 32],
-    [CAVE_INTERIOR_CENTER.x - 18, CAVE_INTERIOR_CENTER.y + 34],
+  // Area 3: 5 Cave Gold Coin Treasures spanning ALL 3 Vertical Tiers (West Gallery, Upper Canopy +14.5m, Mid Deck +8m, Descent & Deep Abyss -17m!)
+  const caveTreasureCoords: [number, number, number][] = [
+    [CAVE_INTERIOR_CENTER.x - 58, getTerrainHeight(CAVE_INTERIOR_CENTER.x - 58, CAVE_INTERIOR_CENTER.y - 14), CAVE_INTERIOR_CENTER.y - 14], // West Labyrinth Gallery
+    [CAVE_INTERIOR_CENTER.x + 27, 14.55, CAVE_INTERIOR_CENTER.y - 59], // High Canopy Observation Deck (+14.5m)!
+    [CAVE_INTERIOR_CENTER.x - 13, 8.05, CAVE_INTERIOR_CENTER.y + 38], // Mid-South Scaffolding Deck (+8.0m)!
+    [CAVE_INTERIOR_CENTER.x + 30, getTerrainHeight(CAVE_INTERIOR_CENTER.x + 30, CAVE_INTERIOR_CENTER.y + 18), CAVE_INTERIOR_CENTER.y + 18], // Descending Abyss Ledge (~ -12m)!
+    [CAVE_INTERIOR_CENTER.x + 66, getTerrainHeight(CAVE_INTERIOR_CENTER.x + 66, CAVE_INTERIOR_CENTER.y + 14), CAVE_INTERIOR_CENTER.y + 14], // Deepest Abyss Crystal Chamber (~ -17m)!
   ];
-  caveTreasureCoords.forEach(([cx, cz], idx) => {
+  const goldRingMat = track(
+    new THREE.MeshBasicMaterial({ color: '#fde047', side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+  );
+  caveTreasureCoords.forEach(([cx, cy, cz], idx) => {
     const pile = new THREE.Group();
-    const coin1 = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.78, 0.36, 8), goldMat);
-    coin1.position.y = 0.18;
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), warmGlowMat);
-    gem.position.y = 0.78;
-    floatingGems.push({ mesh: gem, baseY: 0.78, speed: 1.8, phase: idx * 0.9 });
-    const cGlow = new THREE.PointLight('#fbbf24', 2.2, 10);
-    cGlow.position.y = 1.0;
-    pile.add(coin1, gem, cGlow);
+    const coin1 = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.4, 8), goldMat);
+    coin1.position.y = 0.2;
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), goldGlowBasicMat);
+    gem.position.y = 0.85;
+    floatingGems.push({ mesh: gem, baseY: 0.85, speed: 1.8, phase: idx * 0.9 });
+    const cHalo = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.35, 16), goldRingMat);
+    cHalo.rotation.x = -Math.PI / 2;
+    cHalo.position.y = 0.08;
+    pile.add(coin1, gem, cHalo);
     registerInteractable(
       {
         id: `cave_treasure_${idx}`,
         type: 'cave_treasure',
         label: GAME_TEXTS.interactables.cave_treasure,
-        position: new THREE.Vector3(cx, getTerrainHeight(cx, cz), cz),
-        radius: 4.2,
+        position: new THREE.Vector3(cx, cy, cz),
+        radius: 4.8,
         index: idx,
       },
       pile
     );
   });
 
-  // Area 4: Underwater Treasures (Rare Purple & Legendary Gold!) + Sacred Scroll
+  // Area 4: Underwater Treasures inside & around Sunken Temple Ruins (Rare Purple & Legendary Gold!) + Sacred Scroll
   const uwCoords: [number, number][] = [
-    [98, -28],
-    [110, -22],
-    [128, -32],
-    [108, -52],
-    [92, -45],
+    [120 - 11, -45 - 10], // NW temple alcove
+    [120 + 11, -45 + 10], // SE temple alcove
+    [146, -34],
+    [110, -76],
+    [84, -26], // Inside Sunken Shipwreck!
   ];
   uwCoords.forEach(([ux, uz], idx) => {
     const rarity: ChestRarity = idx >= 3 ? 'legendary' : 'rare';
     const c = makeChest(rarity);
+    const uy =
+      Math.abs(ux - 120) < 16 && Math.abs(uz + 45) < 16
+        ? ruinsY + 0.65
+        : getTerrainHeight(ux, uz);
     registerInteractable(
       {
         id: `uw_treasure_${idx}`,
@@ -3411,8 +4311,8 @@ export function buildArchipelagoWorld(
           rarity === 'legendary'
             ? GAME_TEXTS.interactables.uw_treasure_legendary
             : GAME_TEXTS.interactables.uw_treasure_rare,
-        position: new THREE.Vector3(ux, getTerrainHeight(ux, uz), uz),
-        radius: 4.6,
+        position: new THREE.Vector3(ux, uy, uz),
+        radius: 4.8,
         index: idx,
         chestVisuals: c.visuals,
       },
@@ -3420,7 +4320,7 @@ export function buildArchipelagoWorld(
     );
   });
 
-  // Sacred Scroll (Paper Suci) at Area 4 Ruins (120, -45)
+  // Sacred Scroll (Paper Suci) at Area 4 Inner Temple Chamber (120, -45)
   const scrollGroup = new THREE.Group();
   const scrollCylinder = new THREE.Mesh(
     new THREE.CylinderGeometry(0.28, 0.28, 1.4, 8),
@@ -3436,7 +4336,7 @@ export function buildArchipelagoWorld(
   scrollCylinder.rotation.z = Math.PI / 2;
   scrollCylinder.position.y = 1.6;
   floatingGems.push({ mesh: scrollCylinder, baseY: 1.6, speed: 1.2, phase: 1.5 });
-  const scrollAura = new THREE.PointLight('#38bdf8', 9, 25);
+  const scrollAura = new THREE.PointLight('#38bdf8', 11, 28);
   scrollAura.position.y = 2.0;
   scrollGroup.add(scrollCylinder, scrollAura);
   registerInteractable(
@@ -3444,7 +4344,7 @@ export function buildArchipelagoWorld(
       id: 'sacred_scroll',
       type: 'sacred_scroll',
       label: GAME_TEXTS.interactables.sacred_scroll,
-      position: new THREE.Vector3(120, ruinsY + 0.5, -45),
+      position: new THREE.Vector3(120, ruinsY + 1.25, -45),
       radius: 4.8,
     },
     scrollGroup
@@ -3590,6 +4490,7 @@ export function buildArchipelagoWorld(
     driftingBoats,
     buoys,
     seaCreatures,
+    guards,
     runeMeshes,
     puzzleBridgeSteps,
     grandTreeCrackMats,
@@ -3615,6 +4516,7 @@ export function buildArchipelagoWorld(
     underwaterCrackLights,
     bubbleParticles,
     cameraOccluders,
+    caveOccluders,
     sunLight,
     hemiLight,
     dispose: () => {

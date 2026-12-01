@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { AREAS, FISH_SPECIES, WATER_TRAUMA_LINES } from './data';
+import {
+  AREAS,
+  FISH_SPECIES,
+  MAX_TOOL_LEVEL,
+  ROD_UPGRADE_COSTS,
+  STARDUST_COIN_RATE,
+  WATER_TRAUMA_LINES,
+} from './data';
 import { GAME_TEXTS, formatText } from './textStore';
 import {
   ActiveModal,
@@ -8,6 +15,9 @@ import {
   CameraMode,
   CaughtFishItem,
   CutsceneState,
+  DEFAULT_GAME_SETTINGS,
+  DEFAULT_GRAPHICS_SETTINGS,
+  DEFAULT_POST_PROCESS_SETTINGS,
   DialogChoice,
   DialogState,
   FeedbackDelta,
@@ -51,6 +61,9 @@ const SAVE_KEY = 'stardust_island_save_v2';
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
+const _v4 = new THREE.Vector3();
+const _v5 = new THREE.Vector3();
+const _v6 = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3(1, 1, 1);
@@ -76,6 +89,7 @@ export class StardustGameEngine {
   private postPipeline: AtmospherePostPipeline;
   private vfx: BurstVfxSystem;
   private isSoftwareGl: boolean;
+  private envTexture: THREE.Texture | null = null;
   private clock = new THREE.Clock();
   private frameId = 0;
   private disposed = false;
@@ -101,12 +115,11 @@ export class StardustGameEngine {
   private clearSkyColor = new THREE.Color('#dff0f8');
   private caveBgColor = new THREE.Color('#040507');
 
-  // Settings
+  // Settings (lightweight fast-loading defaults)
   private settings: GameSettings = {
-    musicVolume: 0.8,
-    sfxVolume: 0.8,
-    mouseSensitivity: 1.0,
-    atmosphereFx: true,
+    ...DEFAULT_GAME_SETTINGS,
+    graphics: { ...DEFAULT_GRAPHICS_SETTINGS },
+    postProcess: { ...DEFAULT_POST_PROCESS_SETTINGS },
   };
 
   // Player & Boat Physics + Game Feel Kinematics
@@ -181,20 +194,34 @@ export class StardustGameEngine {
   private feedbackDelta: FeedbackDelta | null = null;
   private feedbackDeltaTimer = 0;
   private nextDeltaId = 1;
+  private catchBanner: GameSnapshot['catchBanner'] = null;
+  private catchBannerTimer = 0;
+  private nextCatchBannerId = 1;
+  private flashVignette: GameSnapshot['flashVignette'] = null;
+  private flashVignetteTimer = 0;
+  private nextFlashId = 1;
+  private isPlayerMoving = false;
+  private guardCooldownTimer = 0;
 
   // Fishing State
   private fishing: FishingState = {
     phase: 'idle',
     habitat: 'coast',
     isHotspot: false,
+    castPower: 0,
     progress: 0,
     tension: 35,
     targetSweetSpot: 55,
     sweetWidth: 28,
   };
   private fishingTimer = 0;
+  private castDirFactor = 1;
+  private castChargeTick = 0;
+  private castStartPos = new THREE.Vector3();
+  private castEndPos = new THREE.Vector3();
   private bobberPos = new THREE.Vector3();
   private fishBiteDuration = 0;
+  private hookedSpecies: FishSpecies | null = null;
   private activeDialog: DialogState | null = null;
   private activeCutscene: {
     kind: 'intro' | 'ending';
@@ -234,10 +261,8 @@ export class StardustGameEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.98;
-    this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2)
-    );
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.setPixelRatio(this.getEffectivePixelRatio());
+    this.renderer.shadowMap.enabled = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(
       container.clientWidth || window.innerWidth,
@@ -247,9 +272,6 @@ export class StardustGameEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmremGenerator.dispose();
 
     this.camera = new THREE.PerspectiveCamera(
       62,
@@ -270,7 +292,7 @@ export class StardustGameEngine {
       this.isSoftwareGl
     );
 
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 75; i++) {
       this.bubbleSeeds.push({
         ventIdx: i % this.world.bubbleVents.length,
         phase: Math.random() * 6,
@@ -279,15 +301,35 @@ export class StardustGameEngine {
       });
     }
 
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
-    }
-
     localStorage.removeItem(SAVE_KEY);
     this.resetToFreshSession();
+    this.applySettings(this.settings);
+    // Pre-compile cave meshes once at init so entering the cave causes zero shader-compile freeze
+    this.world.caveInteriorGroup.visible = true;
+    this.renderer.compile(this.scene, this.camera);
+    this.world.caveInteriorGroup.visible = false;
     this.bindEvents();
     this.emitSnapshot();
     this.tick();
+  }
+
+  private getEffectivePixelRatio(): number {
+    if (this.isSoftwareGl) return 1;
+    const base = Math.min(window.devicePixelRatio || 1, 1.25);
+    return THREE.MathUtils.clamp(base * this.settings.graphics.renderScale, 0.5, 2.0);
+  }
+
+  private setEnvLighting(enabled: boolean): void {
+    if (!enabled || this.isSoftwareGl) {
+      this.scene.environment = null;
+      return;
+    }
+    if (!this.envTexture) {
+      const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      this.envTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmremGenerator.dispose();
+    }
+    this.scene.environment = this.envTexture;
   }
 
   private bindEvents(): void {
@@ -311,10 +353,12 @@ export class StardustGameEngine {
     if (this.disposed) return;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    const pr = this.getEffectivePixelRatio();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
-    this.postPipeline.setSize(w, h, this.renderer.getPixelRatio());
+    this.postPipeline.setSize(w, h, pr);
   };
 
   private tryLockPointer(): void {
@@ -415,17 +459,37 @@ export class StardustGameEngine {
     if (!this.started || this.pausedForModal) return;
 
     if (e.code === 'KeyE') {
+      if (e.repeat) return;
       this.handleInteract();
     } else if (e.code === 'KeyF') {
-      // State-aware F: dive down when underwater, otherwise fishing action!
+      if (e.repeat) return;
+      // State-aware F: dive down when underwater, hold-to-charge cast when idle, pull when biting/reeling
       if (!this.isUnderwater) {
-        this.handleFishingAction();
+        if (
+          this.fishing.phase === 'idle' ||
+          this.fishing.phase === 'caught' ||
+          this.fishing.phase === 'escaped'
+        ) {
+          this.startCastCharge();
+        } else {
+          this.handleFishingAction();
+        }
       }
     }
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys[e.code] = false;
+    if (
+      e.code === 'KeyF' &&
+      this.fishing.phase === 'charging' &&
+      this.started &&
+      !this.pausedForModal &&
+      !this.activeCutscene &&
+      !this.prospectAnim
+    ) {
+      this.launchCast(this.fishing.castPower);
+    }
   };
 
   public startGame(): void {
@@ -518,7 +582,7 @@ export class StardustGameEngine {
       p.set(-84, getTerrainHeight(-84, 10) + 0.2, 10);
     } else if (areaId === 4) {
       this.isOnBoat = false;
-      p.set(134, getTerrainHeight(134, -72) + 0.2, -72);
+      p.set(148, getTerrainHeight(148, -98) + 0.2, -98);
     } else if (areaId === 5) {
       this.isOnBoat = false;
       p.set(10, getTerrainHeight(10, -104) + 0.2, -104);
@@ -555,13 +619,44 @@ export class StardustGameEngine {
   }
 
   public applySettings(next: GameSettings): void {
-    this.settings = { ...next };
-    cozyAudio.setVolumes(next.musicVolume, next.sfxVolume);
-    this.postPipeline.setEnabled(next.atmosphereFx);
+    this.settings = {
+      ...next,
+      graphics: { ...next.graphics },
+      postProcess: { ...next.postProcess },
+    };
+
+    cozyAudio.setVolumes(this.settings.musicVolume, this.settings.sfxVolume);
+
+    this.postPipeline.setConfig(this.settings.postProcess);
+    this.postPipeline.setEnabled(!this.isSoftwareGl && this.settings.atmosphereFx);
+
+    const pr = this.getEffectivePixelRatio();
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w, h);
+    this.postPipeline.setSize(w, h, pr);
+
+    const shadowsOn = !this.isSoftwareGl && this.settings.graphics.shadowsEnabled;
+    this.renderer.shadowMap.enabled = shadowsOn;
+    this.world.sunLight.castShadow = shadowsOn;
+    const sz = this.settings.graphics.shadowMapSize;
+    if (this.world.sunLight.shadow.mapSize.x !== sz) {
+      this.world.sunLight.shadow.mapSize.set(sz, sz);
+      this.world.sunLight.shadow.map?.dispose();
+      this.world.sunLight.shadow.map = null;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.setEnvLighting(!this.isSoftwareGl && this.settings.graphics.envLighting);
   }
 
   public getSettings(): GameSettings {
-    return { ...this.settings };
+    return {
+      ...this.settings,
+      graphics: { ...this.settings.graphics },
+      postProcess: { ...this.settings.postProcess },
+    };
   }
 
   public toggleCameraMode(): void {
@@ -648,6 +743,13 @@ export class StardustGameEngine {
     this.toastTimer = 0;
     this.feedbackDelta = null;
     this.feedbackDeltaTimer = 0;
+    this.catchBanner = null;
+    this.catchBannerTimer = 0;
+    this.flashVignette = null;
+    this.flashVignetteTimer = 0;
+    this.hookedSpecies = null;
+    this.isPlayerMoving = false;
+    this.guardCooldownTimer = 0;
     this.resetFishing();
     cozyAudio.setEnvironmentAudio('open');
 
@@ -712,6 +814,12 @@ export class StardustGameEngine {
   private emitDelta(text: string, tone: FeedbackDelta['tone']): void {
     this.feedbackDelta = { id: this.nextDeltaId++, text, tone };
     this.feedbackDeltaTimer = 2.2;
+    this.emitSnapshot();
+  }
+
+  private triggerFlashVignette(color: 'white' | 'purple' | 'gold', duration = 0.55): void {
+    this.flashVignette = { id: this.nextFlashId++, color };
+    this.flashVignetteTimer = duration;
     this.emitSnapshot();
   }
 
@@ -795,6 +903,12 @@ export class StardustGameEngine {
         }
         case 'story_villager': {
           cozyAudio.playCoin();
+          if (item.id.startsWith('area5_villager_')) {
+            const idx = Number(item.id.replace('area5_villager_', '')) || 0;
+            const lines = GAME_TEXTS.storyMonologues.area5VillagerLines;
+            this.showMonologue(lines[idx % lines.length], 6.4);
+            return;
+          }
           const msg =
             item.id === 'story_villager_well'
               ? GAME_TEXTS.storyMonologues.villagerWell
@@ -824,16 +938,18 @@ export class StardustGameEngine {
           this.resetFishing();
           this.playerVelY = 0;
           this.onGround = true;
+          this.isUnderwater = false;
           this.world.caveInteriorGroup.visible = true;
-          this.world.player.group.position.set(
-            CAVE_INTERIOR_CENTER.x - 51,
-            0.5,
-            CAVE_INTERIOR_CENTER.y
-          );
+          const enterX = CAVE_INTERIOR_CENTER.x - 98;
+          const enterZ = CAVE_INTERIOR_CENTER.y;
+          const enterY = getTerrainHeight(enterX, enterZ) + 0.35;
+          this.world.player.group.position.set(enterX, enterY, enterZ);
           this.camYaw = -Math.PI / 2;
           this.camPitchOffset = 0;
+          this.currentCamPos.set(enterX - 8.4, enterY + 3.5, enterZ);
+          this.currentLookAt.set(enterX + 4.5, enterY + 1.75, enterZ);
           cozyAudio.playCaveTransition(true);
-          this.addCameraShake(0.28, 0.2, 0);
+          this.addCameraShake(0.24, 0.16, 0);
           this.showMonologue(
             this.hasFlashlight
               ? GAME_TEXTS.storyMonologues.caveEnterFlashlight
@@ -848,11 +964,15 @@ export class StardustGameEngine {
           this.resetFishing();
           this.playerVelY = 0;
           this.onGround = true;
+          this.isUnderwater = false;
           const exitX = CAVE_CENTER.x + 8.0;
           const exitZ = CAVE_CENTER.y;
-          this.world.player.group.position.set(exitX, getTerrainHeight(exitX, exitZ) + 0.3, exitZ);
+          const outY = getTerrainHeight(exitX, exitZ) + 0.3;
+          this.world.player.group.position.set(exitX, outY, exitZ);
           this.camYaw = -Math.PI / 2;
           this.camPitchOffset = 0;
+          this.currentCamPos.set(exitX - 8.4, outY + 3.5, exitZ);
+          this.currentLookAt.set(exitX + 4.5, outY + 1.75, exitZ);
           cozyAudio.playCaveTransition(false);
           this.showToast(GAME_TEXTS.toasts.caveExit);
           this.emitSnapshot();
@@ -863,12 +983,12 @@ export class StardustGameEngine {
           setChestOpenedState(item, true);
           this.collectedIds.add(item.id);
           this.discoveredFinger = true;
-          this.stardust = Math.min(200, this.stardust + 5);
-          this.goldCoins += 15;
+          this.stardust = Math.min(200, this.stardust + 2);
+          this.goldCoins += 10;
           cozyAudio.playChestOpen('rare');
           this.vfx.spawnBurst(item.position.x, item.position.y + 0.6, item.position.z, 'sparkle_purple');
           this.addCameraShake(0.32, 0.15, 0.65);
-          this.emitDelta('+5 Stardust · +15 Coin', 'stardust');
+          this.triggerFlashVignette('purple', 0.6);
           this.showReward({
             title: GAME_TEXTS.rewards.fingerChest.title,
             subtitle: GAME_TEXTS.rewards.fingerChest.subtitle,
@@ -884,13 +1004,31 @@ export class StardustGameEngine {
           item.collected = true;
           setChestOpenedState(item, true);
           this.collectedIds.add(item.id);
+          if (item.id === 'bandit_chest') {
+            this.stardust = Math.min(200, this.stardust + 2);
+            this.goldCoins += 15;
+            cozyAudio.playChestOpen('rare');
+            this.vfx.spawnBurst(item.position.x, item.position.y + 0.6, item.position.z, 'sparkle_purple');
+            this.addCameraShake(0.32, 0.15, 0.65);
+            this.triggerFlashVignette('purple', 0.6);
+            this.showReward({
+              title: GAME_TEXTS.rewards.banditChest.title,
+              subtitle: GAME_TEXTS.rewards.banditChest.subtitle,
+              description: GAME_TEXTS.rewards.banditChest.description,
+              rarity: 'rare',
+              visual: 'chest_rare',
+            });
+            this.saveProgress();
+            this.emitSnapshot();
+            return;
+          }
           this.discoveredProspect = true;
-          this.stardust = Math.min(200, this.stardust + 5);
-          this.goldCoins += 18;
+          this.stardust = Math.min(200, this.stardust + 2);
+          this.goldCoins += 12;
           cozyAudio.playChestOpen('rare');
           this.vfx.spawnBurst(item.position.x, item.position.y + 0.6, item.position.z, 'sparkle_purple');
           this.addCameraShake(0.32, 0.15, 0.65);
-          this.emitDelta('+5 Stardust · +18 Coin', 'stardust');
+          this.triggerFlashVignette('purple', 0.6);
           this.showReward({
             title: GAME_TEXTS.rewards.prospectChest.title,
             subtitle: GAME_TEXTS.rewards.prospectChest.subtitle,
@@ -907,12 +1045,12 @@ export class StardustGameEngine {
           setChestOpenedState(item, true);
           this.collectedIds.add(item.id);
           this.discoveredLighthouse = true;
-          this.stardust = Math.min(200, this.stardust + 10);
-          this.goldCoins += 25;
+          this.stardust = Math.min(200, this.stardust + 4);
+          this.goldCoins += 16;
           cozyAudio.playChestOpen('legendary');
           this.vfx.spawnBurst(item.position.x, item.position.y + 0.6, item.position.z, 'sparkle_gold');
           this.addCameraShake(0.42, 0.2, 0.85);
-          this.emitDelta('+10 Stardust · +25 Coin', 'stardust');
+          this.triggerFlashVignette('gold', 0.7);
           this.showReward({
             title: GAME_TEXTS.rewards.lighthouseChest.title,
             subtitle: GAME_TEXTS.rewards.lighthouseChest.subtitle,
@@ -929,11 +1067,18 @@ export class StardustGameEngine {
           setChestOpenedState(item, true);
           this.collectedIds.add(item.id);
           this.m2BoatsFound = Math.min(3, this.m2BoatsFound + 1);
-          this.goldCoins += 20;
-          cozyAudio.playChestOpen('normal');
-          this.vfx.spawnBurst(item.position.x, item.position.y + 0.8, item.position.z, 'sparkle_teal');
+          this.goldCoins += 10;
+          cozyAudio.playChestOpen(item.rarity === 'rare' ? 'rare' : 'normal');
+          this.vfx.spawnBurst(
+            item.position.x,
+            item.position.y + 0.8,
+            item.position.z,
+            item.rarity === 'rare' ? 'sparkle_purple' : 'sparkle_teal'
+          );
           this.addCameraShake(0.24, 0, 0.35);
-          this.emitDelta('+20 Gold Coin', 'coin');
+          if (item.rarity === 'rare') {
+            this.triggerFlashVignette('purple', 0.55);
+          }
           this.showReward({
             title: formatText(GAME_TEXTS.rewards.ghostBoat.title, { count: this.m2BoatsFound }),
             subtitle: GAME_TEXTS.rewards.ghostBoat.subtitle,
@@ -941,8 +1086,8 @@ export class StardustGameEngine {
               this.m2BoatsFound >= 3
                 ? GAME_TEXTS.rewards.ghostBoat.descComplete
                 : GAME_TEXTS.rewards.ghostBoat.descProgress,
-            rarity: 'normal',
-            visual: 'chest_normal',
+            rarity: item.rarity === 'rare' ? 'rare' : 'normal',
+            visual: item.rarity === 'rare' ? 'chest_rare' : 'chest_normal',
           });
           this.saveProgress();
           this.emitSnapshot();
@@ -953,21 +1098,23 @@ export class StardustGameEngine {
           item.mesh.visible = false;
           this.collectedIds.add(item.id);
           this.m3CaveCoins = Math.min(5, this.m3CaveCoins + 1);
-          this.goldCoins += 15;
+          this.goldCoins += 8;
           cozyAudio.playCoin();
-          this.vfx.spawnBurst(item.position.x, item.position.y + 0.4, item.position.z, 'sparkle_gold');
-          this.addCameraShake(0.22, 0, 0.4);
-          this.emitDelta('+15 Gold Coin', 'coin');
-          this.showReward({
-            title: formatText(GAME_TEXTS.rewards.caveTreasure.title, { count: this.m3CaveCoins }),
-            subtitle: GAME_TEXTS.rewards.caveTreasure.subtitle,
-            description:
-              this.m3CaveCoins >= 5
-                ? GAME_TEXTS.rewards.caveTreasure.descComplete
-                : GAME_TEXTS.rewards.caveTreasure.descProgress,
-            rarity: 'normal',
-            visual: 'gold_pile',
-          });
+          if (this.m3CaveCoins >= 5) {
+            cozyAudio.playStardust();
+          }
+          this.vfx.spawnBurst(item.position.x, item.position.y + 0.4, item.position.z, 'sparkle_gold', 16);
+          this.addCameraShake(0.18, 0, 0.32);
+          this.emitDelta(
+            formatText(GAME_TEXTS.toasts.caveTreasureProgress, { count: this.m3CaveCoins }),
+            'coin'
+          );
+          this.showToast(
+            this.m3CaveCoins >= 5
+              ? GAME_TEXTS.toasts.caveTreasureComplete
+              : formatText(GAME_TEXTS.toasts.caveTreasureProgress, { count: this.m3CaveCoins }),
+            4.2
+          );
           this.saveProgress();
           this.emitSnapshot();
           return;
@@ -978,8 +1125,8 @@ export class StardustGameEngine {
           this.collectedIds.add(item.id);
           this.m4UnderwaterChests += 1;
           const isLeg = item.rarity === 'legendary';
-          const coinGain = isLeg ? 30 : 20;
-          const dustGain = isLeg ? 15 : 10;
+          const coinGain = isLeg ? 18 : 12;
+          const dustGain = isLeg ? 4 : 2;
           this.goldCoins += coinGain;
           this.stardust = Math.min(200, this.stardust + dustGain);
           cozyAudio.playChestOpen(isLeg ? 'legendary' : 'rare');
@@ -990,7 +1137,7 @@ export class StardustGameEngine {
             isLeg ? 'sparkle_gold' : 'sparkle_purple'
           );
           this.addCameraShake(isLeg ? 0.42 : 0.3, 0.15, 0.75);
-          this.emitDelta(`+${dustGain} Stardust · +${coinGain} Coin`, 'stardust');
+          this.triggerFlashVignette(isLeg ? 'gold' : 'purple', 0.68);
           this.showReward({
             title: isLeg
               ? GAME_TEXTS.rewards.uwChest.titleLegendary
@@ -1015,7 +1162,7 @@ export class StardustGameEngine {
           cozyAudio.playChestOpen('legendary');
           this.vfx.spawnBurst(item.position.x, item.position.y + 0.6, item.position.z, 'sparkle_gold', 30);
           this.addCameraShake(0.45, 0.25, 0.9);
-          this.emitDelta(GAME_TEXTS.deltas.sacredScroll, 'stardust');
+          this.triggerFlashVignette('gold', 0.75);
           if (this.missionStep < 5) this.missionStep = 5;
           this.showReward({
             title: GAME_TEXTS.rewards.sacredScroll.title,
@@ -1229,6 +1376,25 @@ export class StardustGameEngine {
     this.callbacks.onModal('dialog');
   }
 
+  private openGuardCatchDialog(): void {
+    if (this.pausedForModal || this.activeDialog) return;
+    const tGuard = GAME_TEXTS.dialogs.area5Guard;
+    cozyAudio.playGuardAlert();
+    this.addCameraShake(0.32, 0.25, 0);
+    this.guardCooldownTimer = 10.0;
+    this.activeDialog = {
+      speaker: tGuard.speaker,
+      role: tGuard.role,
+      lines: tGuard.lines,
+      lineIndex: 0,
+      choices: [{ label: tGuard.choice, action: 'close' }],
+    };
+    this.setModalPaused(true, true);
+    this.callbacks.onDialog({ ...this.activeDialog });
+    this.callbacks.onModal('dialog');
+    this.emitSnapshot();
+  }
+
   public advanceDialog(): void {
     if (!this.activeDialog) return;
     if (this.activeDialog.lineIndex < this.activeDialog.lines.length - 1) {
@@ -1272,7 +1438,7 @@ export class StardustGameEngine {
         visual: 'boat_key',
       });
     } else if (action === 'claim_mission2_reward') {
-      this.stardust = Math.min(200, this.stardust + 10);
+      this.stardust = Math.min(200, this.stardust + 6);
       this.hasFlashlight = true;
       this.flashlightOn = true;
       this.hasMayorBadge = true;
@@ -1317,7 +1483,7 @@ export class StardustGameEngine {
     this.tryLockPointer();
   }
 
-  // --- Market & Economy Handlers (Selling Fish -> Gold Coin ONLY, 5 Coin = 1 Stardust) ---
+  // --- Market & Economy Handlers (Selling Fish -> Gold Coin ONLY, 20 Coin = 1 Stardust) ---
   public sellAllFish(): void {
     if (this.fishInventory.length === 0) return;
     let earnedCoins = 0;
@@ -1329,7 +1495,6 @@ export class StardustGameEngine {
     }
     this.fishInventory = [];
     this.goldCoins += earnedCoins;
-    this.emitDelta(`+${earnedCoins} Gold Coin`, 'coin');
     if (this.missionStep === 1 && this.m1FishSold === 0) {
       this.m1FishSold = 1;
       this.showToast(formatText(GAME_TEXTS.toasts.fishSoldM1, { coins: earnedCoins }));
@@ -1341,9 +1506,9 @@ export class StardustGameEngine {
     this.emitSnapshot();
   }
 
-  public exchangeCoinsForStardust(coinsToSpend = 5): void {
-    const gainedDust = Math.floor(coinsToSpend / 5);
-    const actualCost = gainedDust * 5;
+  public exchangeCoinsForStardust(coinsToSpend = STARDUST_COIN_RATE): void {
+    const gainedDust = Math.floor(coinsToSpend / STARDUST_COIN_RATE);
+    const actualCost = gainedDust * STARDUST_COIN_RATE;
     if (gainedDust <= 0 || this.goldCoins < actualCost) {
       this.showToast(GAME_TEXTS.toasts.notEnoughCoinsExchange);
       return;
@@ -1351,28 +1516,29 @@ export class StardustGameEngine {
     this.goldCoins -= actualCost;
     this.stardust = Math.min(200, this.stardust + gainedDust);
     cozyAudio.playStardust();
-    this.emitDelta(`+${gainedDust} Stardust`, 'stardust');
     this.showToast(formatText(GAME_TEXTS.toasts.exchanged, { cost: actualCost, dust: gainedDust }));
     this.saveProgress();
     this.emitSnapshot();
   }
 
   public upgradeFishingRod(): void {
-    if (this.toolLevel >= 2) return;
-    if (this.goldCoins < 25) {
-      this.showToast(GAME_TEXTS.toasts.notEnoughCoinsRod);
+    if (this.toolLevel >= MAX_TOOL_LEVEL) return;
+    const cost = ROD_UPGRADE_COSTS[this.toolLevel];
+    const nextLevel = this.toolLevel + 1;
+    if (this.goldCoins < cost) {
+      this.showToast(formatText(GAME_TEXTS.toasts.notEnoughCoinsRod, { cost, level: nextLevel }));
       return;
     }
-    this.goldCoins -= 25;
-    this.toolLevel = 2;
+    this.goldCoins -= cost;
+    this.toolLevel = nextLevel;
     cozyAudio.playStardust();
-    this.showToast(GAME_TEXTS.toasts.rodUpgraded);
+    this.showToast(formatText(GAME_TEXTS.toasts.rodUpgraded, { level: this.toolLevel }));
     this.saveProgress();
     this.emitSnapshot();
   }
 
   public upgradeOxygenTank(): void {
-    if (this.oxygenTankLevel >= 2) return;
+    if (!this.hasDivingTool || this.oxygenTankLevel >= 2) return;
     if (this.goldCoins < 35) {
       this.showToast(GAME_TEXTS.toasts.notEnoughCoinsTank);
       return;
@@ -1489,6 +1655,75 @@ export class StardustGameEngine {
     return { canFish: false, habitat: 'coast', isHotspot: false, label: '' };
   }
 
+  private startCastCharge(): void {
+    if (!this.started || this.pausedForModal || this.isUnderwater) return;
+    if (!this.hasFishingRod) {
+      this.showToast(GAME_TEXTS.toasts.needFishingRod);
+      return;
+    }
+    const zone = this.detectFishingZone();
+    if (!zone.canFish) {
+      this.showToast(GAME_TEXTS.toasts.needWaterEdge);
+      return;
+    }
+    this.selectedSlot = 0;
+    this.hookedSpecies = null;
+    this.castDirFactor = 1;
+    this.castChargeTick = 0;
+    this.fishing = {
+      phase: 'charging',
+      habitat: zone.habitat,
+      isHotspot: zone.isHotspot,
+      castPower: 0.14,
+      progress: 0,
+      tension: 45,
+      targetSweetSpot: 50,
+      sweetWidth: Math.min(44, 26 + (this.toolLevel - 1) * 3),
+    };
+    this.emitSnapshot();
+  }
+
+  private launchCast(power: number): void {
+    const zone = this.detectFishingZone();
+    if (!zone.canFish) {
+      this.resetFishing();
+      this.showToast(GAME_TEXTS.toasts.needWaterEdge);
+      return;
+    }
+    const p01 = THREE.MathUtils.clamp(power, 0.1, 1.0);
+    this.selectedSlot = 0;
+    this.hookedSpecies = null;
+    this.fishing = {
+      phase: 'casting',
+      habitat: zone.habitat,
+      isHotspot: zone.isHotspot,
+      castPower: p01,
+      progress: 25,
+      tension: 45,
+      targetSweetSpot: 50,
+      sweetWidth: Math.min(44, 26 + (this.toolLevel - 1) * 3),
+    };
+    this.fishingTimer = 0.52;
+    cozyAudio.playLineCastWhir(p01);
+
+    this.world.player.group.updateMatrixWorld(true);
+    this.castStartPos.set(0.42, 2.0, -1.6).applyMatrix4(this.world.player.group.matrixWorld);
+
+    const dirX = -Math.sin(this.world.player.group.rotation.y);
+    const dirZ = -Math.cos(this.world.player.group.rotation.y);
+    const px = this.world.player.group.position.x;
+    const pz = this.world.player.group.position.z;
+    const castDist = 4.5 + p01 * 13.5;
+    const waterSurface = zone.habitat === 'lake' ? 0.75 : WATER_Y;
+    this.castEndPos.set(px + dirX * castDist, waterSurface, pz + dirZ * castDist);
+
+    this.bobberPos.copy(this.castStartPos);
+    this.world.bobberMesh.position.copy(this.bobberPos);
+    this.world.bobberMesh.visible = true;
+    this.world.fishingLine.visible = true;
+    this.emitSnapshot();
+  }
+
   public handleFishingAction(): void {
     if (!this.started || this.pausedForModal) return;
 
@@ -1502,34 +1737,7 @@ export class StardustGameEngine {
       this.fishing.phase === 'caught' ||
       this.fishing.phase === 'escaped'
     ) {
-      const zone = this.detectFishingZone();
-      if (!zone.canFish) {
-        this.showToast(GAME_TEXTS.toasts.needWaterEdge);
-        return;
-      }
-      this.fishing = {
-        phase: 'casting',
-        habitat: zone.habitat,
-        isHotspot: zone.isHotspot,
-        progress: 25,
-        tension: 45,
-        targetSweetSpot: 50,
-        sweetWidth: this.toolLevel >= 2 ? 36 : 28,
-      };
-      this.fishingTimer = 0.45;
-      cozyAudio.playCast();
-
-      // Player forward is local -Z!
-      const dirX = -Math.sin(this.world.player.group.rotation.y);
-      const dirZ = -Math.cos(this.world.player.group.rotation.y);
-      const px = this.world.player.group.position.x;
-      const pz = this.world.player.group.position.z;
-      const waterSurface = zone.habitat === 'lake' ? 0.75 : WATER_Y;
-      this.bobberPos.set(px + dirX * 6.5, waterSurface, pz + dirZ * 6.5);
-      this.world.bobberMesh.position.copy(this.bobberPos);
-      this.world.bobberMesh.visible = true;
-      this.world.fishingLine.visible = true;
-      this.emitSnapshot();
+      this.launchCast(0.55);
       return;
     }
 
@@ -1539,45 +1747,100 @@ export class StardustGameEngine {
     }
 
     if (this.fishing.phase === 'biting') {
+      if (!this.hookedSpecies) {
+        this.hookedSpecies = this.pickFish(this.fishing.habitat, this.fishing.isHotspot);
+      }
+      const r = this.hookedSpecies.rarity;
+      const rodBonus = this.toolLevel - 1;
+      const sweetWidth =
+        r === 'Legendaris'
+          ? 10 + rodBonus * 1.8
+          : r === 'Epik'
+            ? 14 + rodBonus * 2.2
+            : r === 'Langka'
+              ? 22 + rodBonus * 2.5
+              : 28 + rodBonus * 3.0;
       this.fishing.phase = 'reeling';
-      this.fishing.progress = 30;
+      this.fishing.progress = r === 'Legendaris' ? 20 : r === 'Epik' ? 24 : 28;
       this.fishing.tension = 50;
       this.fishing.targetSweetSpot = 50;
+      this.fishing.sweetWidth = Math.min(46, sweetWidth);
       cozyAudio.playReelTick();
       this.emitSnapshot();
       return;
     }
 
     if (this.fishing.phase === 'reeling') {
-      this.fishing.tension = Math.min(100, this.fishing.tension + 18);
+      this.fishing.tension = Math.min(100, this.fishing.tension + 15);
       cozyAudio.playReelTick();
     }
   }
 
   private resetFishing(): void {
     this.fishing.phase = 'idle';
+    this.fishing.castPower = 0;
+    this.hookedSpecies = null;
     this.world.bobberMesh.visible = false;
     this.world.fishingLine.visible = false;
     this.emitSnapshot();
   }
 
   private pickFish(habitat: FishingHabitat, isHotspot: boolean): FishSpecies {
-    const pool = FISH_SPECIES.filter((f) => f.habitat === habitat);
-    const candidates = pool.length > 0 ? pool : FISH_SPECIES;
-    const roll = Math.random() + (isHotspot ? 0.25 : 0) + (this.toolLevel > 1 ? 0.1 : 0);
-    if (roll > 0.92) {
-      const epics = candidates.filter((c) => c.rarity === 'Epik');
-      if (epics.length) return epics[Math.floor(Math.random() * epics.length)];
+    const habitatPool = FISH_SPECIES.filter((f) => f.habitat === habitat);
+    const pool = habitatPool.length > 0 ? habitatPool : FISH_SPECIES;
+
+    // Silent hidden rod-level gating: Epik requires Lv >= 2, Legendaris requires Lv >= 4
+    const allowed = pool.filter((f) => {
+      if (f.rarity === 'Legendaris' && this.toolLevel < 4) return false;
+      if (f.rarity === 'Epik' && this.toolLevel < 2) return false;
+      return true;
+    });
+    const candidates = allowed.length > 0 ? allowed : pool.filter((f) => f.rarity === 'Umum');
+
+    const rodBonus = Math.max(0, this.toolLevel - 1);
+    const spotMult = isHotspot ? 1.85 : 1.0;
+
+    let totalWeight = 0;
+    const weights = candidates.map((sp) => {
+      let w = 100;
+      if (sp.rarity === 'Langka') {
+        w = (26 + rodBonus * 11) * spotMult;
+      } else if (sp.rarity === 'Epik') {
+        w = (7 + Math.max(0, this.toolLevel - 2) * 7) * spotMult;
+      } else if (sp.rarity === 'Legendaris') {
+        w = (2.8 + Math.max(0, this.toolLevel - 4) * 4.5) * spotMult;
+      }
+      totalWeight += w;
+      return w;
+    });
+
+    let r = Math.random() * totalWeight;
+    for (let i = 0; i < candidates.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return candidates[i];
     }
-    if (roll > 0.6) {
-      const rares = candidates.filter((c) => c.rarity === 'Langka');
-      if (rares.length) return rares[Math.floor(Math.random() * rares.length)];
-    }
-    return candidates[Math.floor(Math.random() * candidates.length)];
+    return candidates[candidates.length - 1];
   }
 
   private updateFishing(dt: number, elapsed: number): void {
     if (this.fishing.phase === 'idle') return;
+
+    if (this.fishing.phase === 'charging') {
+      this.fishing.castPower += this.castDirFactor * 1.15 * dt;
+      if (this.fishing.castPower >= 1.0) {
+        this.fishing.castPower = 1.0;
+        this.castDirFactor = -1;
+      } else if (this.fishing.castPower <= 0.12) {
+        this.fishing.castPower = 0.12;
+        this.castDirFactor = 1;
+      }
+      this.castChargeTick -= dt;
+      if (this.castChargeTick <= 0) {
+        this.castChargeTick = 0.14;
+        cozyAudio.playCastChargeTick(this.fishing.castPower);
+      }
+      return;
+    }
 
     const rodTip = _v1.set(0.42, 2.0, -1.6).applyMatrix4(this.world.player.group.matrixWorld);
     const linePos = this.world.fishingLine.geometry.attributes.position as THREE.BufferAttribute;
@@ -1587,12 +1850,20 @@ export class StardustGameEngine {
 
     if (this.fishing.phase === 'casting') {
       this.fishingTimer -= dt;
+      const t = THREE.MathUtils.clamp(1 - this.fishingTimer / 0.52, 0, 1);
+      this.bobberPos.lerpVectors(this.castStartPos, this.castEndPos, t);
+      this.bobberPos.y += Math.sin(t * Math.PI) * (2.0 + this.fishing.castPower * 3.6);
+      this.world.bobberMesh.position.copy(this.bobberPos);
+
       if (this.fishingTimer <= 0) {
+        this.bobberPos.copy(this.castEndPos);
+        this.world.bobberMesh.position.copy(this.bobberPos);
         this.fishing.phase = 'waiting';
-        this.fishingTimer = 1.4 + Math.random() * 1.8;
+        this.fishingTimer = 1.3 + Math.random() * 1.7;
         cozyAudio.playSplash();
-        this.vfx.spawnBurst(this.bobberPos.x, this.bobberPos.y, this.bobberPos.z, 'splash', 12);
-        this.addCameraShake(0.12);
+        this.vfx.spawnBurst(this.bobberPos.x, this.bobberPos.y, this.bobberPos.z, 'splash', 14);
+        this.vfx.spawnRing(this.bobberPos.x, this.bobberPos.y + 0.06, this.bobberPos.z, 0xe0f2fe, 0.35, 2.2, 0.65);
+        this.addCameraShake(0.14);
         this.emitSnapshot();
       }
       return;
@@ -1602,8 +1873,9 @@ export class StardustGameEngine {
       this.world.bobberMesh.position.y = this.bobberPos.y + Math.sin(elapsed * 3.2) * 0.08;
       this.fishingTimer -= dt;
       if (this.fishingTimer <= 0) {
+        this.hookedSpecies = this.pickFish(this.fishing.habitat, this.fishing.isHotspot);
         this.fishing.phase = 'biting';
-        this.fishBiteDuration = 2.5;
+        this.fishBiteDuration = this.hookedSpecies.rarity === 'Legendaris' ? 2.1 : 2.5;
         cozyAudio.playBite();
         this.vfx.spawnBurst(this.bobberPos.x, this.bobberPos.y, this.bobberPos.z, 'splash', 16);
         this.addCameraShake(0.28, 0.08);
@@ -1618,6 +1890,7 @@ export class StardustGameEngine {
       this.fishBiteDuration -= dt;
       if (this.fishBiteDuration <= 0) {
         this.fishing.phase = 'escaped';
+        this.hookedSpecies = null;
         cozyAudio.playFishEscape();
         this.showToast(GAME_TEXTS.toasts.fishMissedBite);
         this.world.bobberMesh.visible = false;
@@ -1631,14 +1904,27 @@ export class StardustGameEngine {
       this.world.bobberMesh.position.y = this.bobberPos.y + Math.sin(elapsed * 16) * 0.1;
 
       if (this.keys['Space'] || this.keys['KeyF']) {
-        this.fishing.tension = Math.min(100, this.fishing.tension + 54 * dt);
+        this.fishing.tension = Math.min(100, this.fishing.tension + 58 * dt);
       } else {
-        this.fishing.tension = Math.max(0, this.fishing.tension - 28 * dt);
+        this.fishing.tension = Math.max(0, this.fishing.tension - 32 * dt);
       }
 
-      this.fishing.targetSweetSpot = 50 + Math.sin(elapsed * 1.3) * 20;
+      const species = this.hookedSpecies ?? this.pickFish(this.fishing.habitat, this.fishing.isHotspot);
+      const r = species.rarity;
+      const rodBonus = this.toolLevel - 1;
+
+      const waveCenter =
+        r === 'Legendaris'
+          ? 50 + Math.sin(elapsed * 3.55) * 30 + Math.cos(elapsed * 5.6) * 9
+          : r === 'Epik'
+            ? 50 + Math.sin(elapsed * 2.7) * 27 + Math.cos(elapsed * 4.3) * 6
+            : r === 'Langka'
+              ? 50 + Math.sin(elapsed * 1.85) * 24
+              : 50 + Math.sin(elapsed * 1.2) * 18;
+      this.fishing.targetSweetSpot = THREE.MathUtils.clamp(waveCenter, 12, 88);
+
       const diff = Math.abs(this.fishing.tension - this.fishing.targetSweetSpot);
-      const inZone = diff <= this.fishing.sweetWidth * 0.55;
+      const inZone = diff <= this.fishing.sweetWidth * 0.52;
 
       this.reelTickTimer -= dt;
       if ((this.keys['Space'] || this.keys['KeyF']) && this.reelTickTimer <= 0) {
@@ -1646,18 +1932,33 @@ export class StardustGameEngine {
         cozyAudio.playReelTick(inZone);
       }
 
+      const progressGain =
+        r === 'Legendaris'
+          ? 8 + rodBonus * 2.0
+          : r === 'Epik'
+            ? 14 + rodBonus * 2.5
+            : r === 'Langka'
+              ? 24 + rodBonus * 3.0
+              : 34 + rodBonus * 4.0;
+      const slackDrain =
+        r === 'Legendaris' ? 20 : r === 'Epik' ? 15 : r === 'Langka' ? 11 : 8;
+
       if (inZone) {
-        this.fishing.progress += (this.toolLevel >= 2 ? 36 : 28) * dt;
+        this.fishing.progress += progressGain * dt;
       } else {
-        this.fishing.progress -= 10 * dt;
-        if (Math.random() < dt * 2.5) {
-          this.addCameraShake(0.1);
+        this.fishing.progress -= slackDrain * dt;
+        if (Math.random() < dt * 2.8) {
+          this.addCameraShake(r === 'Legendaris' ? 0.16 : 0.1);
         }
       }
 
       if (this.fishing.progress >= 100) {
-        const species = this.pickFish(this.fishing.habitat, this.fishing.isHotspot);
-        const weightKg = Number((0.6 + Math.random() * 4.2).toFixed(1));
+        const weightKg = Number(
+          (
+            (r === 'Legendaris' ? 6.5 : r === 'Epik' ? 3.2 : r === 'Langka' ? 1.6 : 0.6) +
+            Math.random() * 4.2
+          ).toFixed(1)
+        );
         const isNew = !this.caughtSpeciesIds.has(species.id);
         this.caughtSpeciesIds.add(species.id);
         this.totalFishCaught += 1;
@@ -1671,43 +1972,74 @@ export class StardustGameEngine {
 
         this.fishing.phase = 'caught';
         this.fishing.lastCatch = { species, weightKg, isNewSpecies: isNew };
+        this.hookedSpecies = null;
         this.world.bobberMesh.visible = false;
         this.world.fishingLine.visible = false;
-        cozyAudio.playCatch(species.rarity !== 'Umum');
+
+        cozyAudio.playCatch(
+          species.rarity === 'Langka' || species.rarity === 'Epik',
+          species.rarity === 'Legendaris'
+        );
         this.vfx.spawnBurst(this.bobberPos.x, this.bobberPos.y + 0.2, this.bobberPos.z, 'splash', 18);
         this.vfx.spawnBurst(
           this.world.player.group.position.x,
           this.world.player.group.position.y + 1.8,
           this.world.player.group.position.z,
-          species.rarity === 'Epik'
+          species.rarity === 'Legendaris' || species.rarity === 'Epik'
             ? 'sparkle_gold'
             : species.rarity === 'Langka'
               ? 'sparkle_purple'
               : 'sparkle_teal',
-          20
+          22
         );
-        this.addCameraShake(species.rarity === 'Epik' ? 0.42 : 0.26, 0.14, 0.55);
-        this.emitDelta(`+${species.name} (${species.coinValue} Coin)`, 'coin');
-        this.showReward({
-          title: formatText(GAME_TEXTS.rewards.fishCatch.title, {
-            name: species.name,
-            weight: weightKg,
-          }),
-          subtitle: formatText(GAME_TEXTS.rewards.fishCatch.subtitle, {
-            rarity: species.rarity,
-            coins: species.coinValue,
-            newTag: isNew ? GAME_TEXTS.rewards.fishCatch.newTag : '',
-          }),
-          description: species.lore,
-          rarity:
-            species.rarity === 'Epik'
-              ? 'legendary'
-              : species.rarity === 'Langka'
-                ? 'rare'
-                : 'normal',
-          visual: 'fish',
-          accentColor: species.color,
-        });
+
+        this.catchBanner = {
+          id: this.nextCatchBannerId++,
+          name: species.name,
+          weightKg,
+          rarity: species.rarity,
+          coinValue: species.coinValue,
+          color: species.color,
+          isNew,
+        };
+        this.catchBannerTimer = 4.2;
+
+        if (isNew) {
+          this.addCameraShake(
+            species.rarity === 'Legendaris' ? 0.48 : species.rarity === 'Epik' ? 0.38 : 0.28,
+            0.14,
+            0.55
+          );
+          this.showReward({
+            title: formatText(GAME_TEXTS.rewards.fishCatch.title, {
+              name: species.name,
+              weight: weightKg,
+            }),
+            subtitle: formatText(GAME_TEXTS.rewards.fishCatch.subtitle, {
+              rarity: species.rarity,
+              coins: species.coinValue,
+              newTag: GAME_TEXTS.rewards.fishCatch.newTag,
+            }),
+            description: species.lore,
+            rarity:
+              species.rarity === 'Legendaris' || species.rarity === 'Epik'
+                ? 'legendary'
+                : species.rarity === 'Langka'
+                  ? 'rare'
+                  : 'normal',
+            visual: 'fish',
+            accentColor: species.color,
+          });
+        } else {
+          // Repeat catch: skip popup, give punchy camera shake + crisp white vignette flash!
+          this.triggerFlashVignette('white', 0.45);
+          this.addCameraShake(
+            species.rarity === 'Legendaris' ? 0.52 : species.rarity === 'Epik' ? 0.42 : 0.34,
+            0.18,
+            0.45
+          );
+        }
+
         this.saveProgress();
         this.emitSnapshot();
         return;
@@ -1715,6 +2047,7 @@ export class StardustGameEngine {
 
       if (this.fishing.progress <= 0) {
         this.fishing.phase = 'escaped';
+        this.hookedSpecies = null;
         cozyAudio.playFishEscape();
         this.world.bobberMesh.visible = false;
         this.world.fishingLine.visible = false;
@@ -1756,11 +2089,21 @@ export class StardustGameEngine {
       const ang = elapsed * sc.speed + sc.phase;
       const sx = sc.cx + Math.cos(ang) * sc.radius;
       const sz = sc.cz + Math.sin(ang) * sc.radius;
-      const arc = Math.sin(elapsed * 2.2 + sc.phase);
-      const waveY = getWaterWaveHeight(sx, sz, elapsed);
-      sc.group.position.set(sx, WATER_Y + waveY + Math.max(-0.7, arc * 1.7), sz);
-      sc.group.rotation.y = -ang;
-      sc.group.rotation.x = Math.cos(elapsed * 2.2 + sc.phase) * 0.55;
+      if (sc.kind === 'dolphin') {
+        const arc = Math.sin(elapsed * 2.2 + sc.phase);
+        const waveY = getWaterWaveHeight(sx, sz, elapsed);
+        sc.group.position.set(sx, WATER_Y + waveY + Math.max(-0.7, arc * 1.7), sz);
+        sc.group.rotation.y = -ang;
+        sc.group.rotation.x = Math.cos(elapsed * 2.2 + sc.phase) * 0.55;
+      } else if (sc.kind === 'manta') {
+        sc.group.position.set(sx, sc.baseY + Math.sin(elapsed * 0.9 + sc.phase) * 1.1, sz);
+        sc.group.rotation.y = -ang;
+        sc.group.rotation.x = Math.cos(elapsed * 0.9 + sc.phase) * 0.1;
+      } else {
+        const pulse = Math.sin(elapsed * 1.5 + sc.phase);
+        sc.group.position.set(sx, sc.baseY + pulse * 1.8, sz);
+        sc.group.scale.set(1 - pulse * 0.08, 1 + pulse * 0.12, 1 - pulse * 0.08);
+      }
     }
     this.world.hotspots.forEach((hs, idx) => {
       const s = 1 + Math.sin(elapsed * 2.2 + idx) * 0.1;
@@ -1942,7 +2285,11 @@ export class StardustGameEngine {
     } else if (this.started && (!this.pausedForModal || this.isDialogOpen)) {
       if (!this.isDialogOpen) {
         this.elapsedSeconds += dt;
+        if (this.guardCooldownTimer > 0) {
+          this.guardCooldownTimer = Math.max(0, this.guardCooldownTimer - dt);
+        }
         this.updatePlayerAndCamera(dt, elapsed);
+        this.updateArea5Guards(dt, elapsed);
         this.updateFishing(dt, elapsed);
       } else {
         // Keep player camera live right where Andy stands during dialog!
@@ -1978,6 +2325,10 @@ export class StardustGameEngine {
 
     this.world.skyMesh.position.copy(this.camera.position);
     this.world.caveInteriorGroup.visible = insideCaveNow;
+
+    this.renderer.toneMappingExposure = this.settings.atmosphereFx
+      ? 0.98
+      : this.settings.postProcess.exposure;
 
     const currentArea = this.isUnderwater ? 4 : getAreaAt(px, pz);
     this.postPipeline.update(dt, elapsed, {
@@ -2021,9 +2372,27 @@ export class StardustGameEngine {
         this.emitSnapshot();
       }
     }
+    if (this.catchBannerTimer > 0) {
+      this.catchBannerTimer -= dt;
+      if (this.catchBannerTimer <= 0) {
+        this.catchBanner = null;
+        this.emitSnapshot();
+      }
+    }
+    if (this.flashVignetteTimer > 0) {
+      this.flashVignetteTimer -= dt;
+      if (this.flashVignetteTimer <= 0) {
+        this.flashVignette = null;
+        this.emitSnapshot();
+      }
+    }
 
+    const highFreqFishing =
+      this.fishing.phase === 'charging' ||
+      this.fishing.phase === 'casting' ||
+      this.fishing.phase === 'reeling';
     this.snapshotTick += dt;
-    if (this.snapshotTick >= 0.16) {
+    if (highFreqFishing || this.snapshotTick >= 0.16) {
       this.snapshotTick = 0;
       this.emitSnapshot();
     }
@@ -2094,7 +2463,7 @@ export class StardustGameEngine {
     this.prospectAnim = {
       kind,
       timer: 0,
-      duration: 5.8,
+      duration: 12.0,
       startPos: this.currentCamPos.clone(),
       startLook: this.currentLookAt.clone(),
       lastStage: -1,
@@ -2108,61 +2477,57 @@ export class StardustGameEngine {
     const p = this.world.player.group.position;
 
     // Anchor vantage slightly behind & above player
-    const baseVantageX = p.x + (this.prospectAnim.kind === 'cliff' ? 13 : 9);
-    const baseVantageY = p.y + (this.prospectAnim.kind === 'cliff' ? 11 : 7.5);
-    const baseVantageZ = p.z + (this.prospectAnim.kind === 'cliff' ? 13 : 9);
+    const baseVantageX = p.x + (this.prospectAnim.kind === 'cliff' ? 14 : 10);
+    const baseVantageY = p.y + (this.prospectAnim.kind === 'cliff' ? 12 : 8.5);
+    const baseVantageZ = p.z + (this.prospectAnim.kind === 'cliff' ? 14 : 10);
 
-    // Focal targets across the archipelago: Area 4 Red Trench -> Area 2 Ocean -> Area 5 Grand Tree
-    const focusA = _v1.set(110, 4, -35); // Area 4 red glow
-    const focusB = _v2.set(-20, 3, 12); // Area 2 ocean & Area 3 forest
+    // Focal targets across the archipelago: Area 4 Red Trench -> Area 2 Ocean & Area 3 -> Area 5 Grand Tree
+    const focusA = _v1.set(120, 4, -45); // Area 4 red trench
+    const focusB = _v2.set(-25, 4, 12); // Area 2 ocean & Area 3 forest
     const focusC = _v3.set(AREA5_CENTER.x, 58, AREA5_CENTER.y); // Area 5 Grand Tree Weenie
 
     let stage = 0;
-    if (t < 1.3) {
-      // Phase 1: Slowly pull away from player's position
+    if (t < 2.4) {
+      // Phase 1 (2.4s): Slowly pull away from player's position
       stage = 0;
-      const u = t / 1.3;
+      const u = t / 2.4;
       const ease = u * u * (3 - 2 * u);
-      this.camera.position.lerpVectors(
-        this.prospectAnim.startPos,
-        new THREE.Vector3(baseVantageX, baseVantageY, baseVantageZ),
-        ease
-      );
-      const look = this.prospectAnim.startLook.clone().lerp(focusA, ease);
-      this.camera.lookAt(look);
-    } else if (t < 4.5) {
-      // Phase 2 (~3.2 seconds): Slow rotation focusing sequentially on key archipelago landmarks
-      stage = t < 2.4 ? 1 : t < 3.5 ? 2 : 3;
-      const u = (t - 1.3) / 3.2;
-      const rot = (u - 0.5) * 0.85;
-      const radius = this.prospectAnim.kind === 'cliff' ? 16 : 11;
+      _v4.set(baseVantageX, baseVantageY, baseVantageZ);
+      this.camera.position.lerpVectors(this.prospectAnim.startPos, _v4, ease);
+      _v5.lerpVectors(this.prospectAnim.startLook, focusA, ease);
+      this.camera.lookAt(_v5);
+    } else if (t < 9.6) {
+      // Phase 2 (7.2s): Slow smooth rotation focusing sequentially on key archipelago landmarks
+      stage = t < 4.8 ? 1 : t < 7.2 ? 2 : 3;
+      const u = (t - 2.4) / 7.2;
+      const rot = (u - 0.5) * 1.1;
+      const radius = this.prospectAnim.kind === 'cliff' ? 18 : 12;
       this.camera.position.set(
         p.x + Math.sin(rot) * radius + 6,
-        baseVantageY + Math.sin(u * Math.PI) * 2.5,
+        baseVantageY + Math.sin(u * Math.PI) * 3.2,
         p.z + Math.cos(rot) * radius + 6
       );
-      const lookTarget = new THREE.Vector3();
-      if (u < 0.35) {
-        lookTarget.lerpVectors(focusA, focusB, u / 0.35);
+      if (u < 0.38) {
+        _v4.lerpVectors(focusA, focusB, u / 0.38);
       } else {
-        lookTarget.lerpVectors(focusB, focusC, (u - 0.35) / 0.65);
+        _v4.lerpVectors(focusB, focusC, (u - 0.38) / 0.62);
       }
-      this.camera.lookAt(lookTarget);
+      this.camera.lookAt(_v4);
     } else {
-      // Phase 3: Smoothly glide back to normal gameplay camera behind player
+      // Phase 3 (2.4s): Smoothly glide back to normal gameplay camera behind player
       stage = 4;
-      const u = Math.min(1, (t - 4.5) / 1.3);
+      const u = Math.min(1, (t - 9.6) / 2.4);
       const ease = u * u * (3 - 2 * u);
-      const endRot = 0.425;
-      const radius = this.prospectAnim.kind === 'cliff' ? 16 : 11;
-      const fromPos = new THREE.Vector3(
+      const endRot = 0.55;
+      const radius = this.prospectAnim.kind === 'cliff' ? 18 : 12;
+      _v4.set(
         p.x + Math.sin(endRot) * radius + 6,
         baseVantageY,
         p.z + Math.cos(endRot) * radius + 6
       );
-      this.camera.position.lerpVectors(fromPos, this.currentCamPos, ease);
-      const look = focusC.clone().lerp(this.currentLookAt, ease);
-      this.camera.lookAt(look);
+      this.camera.position.lerpVectors(_v4, this.currentCamPos, ease);
+      _v5.lerpVectors(focusC, this.currentLookAt, ease);
+      this.camera.lookAt(_v5);
     }
 
     if (stage !== this.prospectAnim.lastStage) {
@@ -2338,9 +2703,8 @@ export class StardustGameEngine {
       // Auto-discover Area 1 Prospect Terrace overlooking Area 2, Area 4 & Grand Tree Weenie
       if (!this.discoveredProspect && Math.hypot(nx - 75, nz - 90) < 12 && p.y > 18) {
         this.discoveredProspect = true;
-        this.stardust = Math.min(200, this.stardust + 5);
+        this.stardust = Math.min(200, this.stardust + 3);
         cozyAudio.playStardust();
-        this.emitDelta('+5 Stardust', 'stardust');
         this.showToast(GAME_TEXTS.toasts.prospectFound);
         this.startProspectCamera('cliff');
         this.saveProgress();
@@ -2353,9 +2717,8 @@ export class StardustGameEngine {
         p.y >= LIGHTHOUSE_FLOOR3_Y - 0.6
       ) {
         this.discoveredLighthouse = true;
-        this.stardust = Math.min(200, this.stardust + 5);
+        this.stardust = Math.min(200, this.stardust + 3);
         cozyAudio.playStardust();
-        this.emitDelta('+5 Stardust', 'stardust');
         this.showToast(GAME_TEXTS.toasts.lighthouseFound);
         this.startProspectCamera('lighthouse');
         this.saveProgress();
@@ -2369,9 +2732,10 @@ export class StardustGameEngine {
         p.y < 29.0 &&
         this.m5RunesSolved < 3;
 
-      // Water collision: allow wading into shallows, stop ONLY at neck depth (~1.55 below surface) unless on a pier/bridge!
-      const isNeckDeepOcean = nextStructY === null && WATER_Y - nextGround >= 1.55;
-      const isNeckDeepLake = inLakeWater && lakeDepth >= 1.45;
+      // Water collision: allow wading into shallows, stop ONLY at neck depth (~1.55 below surface) unless on a pier/bridge or inside dry cave!
+      const nextInsideCave = isInsideCave(nx, nz);
+      const isNeckDeepOcean = !nextInsideCave && nextStructY === null && WATER_Y - nextGround >= 1.55;
+      const isNeckDeepLake = !nextInsideCave && inLakeWater && lakeDepth >= 1.45;
 
       if (guardianBlock || cliffSummitBlock) {
         this.showMonologue(GAME_TEXTS.storyMonologues.guardianBlock);
@@ -2394,10 +2758,11 @@ export class StardustGameEngine {
 
       const groundY = getTerrainHeight(p.x, p.z);
       const structY = getStructureFloorY(p.x, p.z, p.y);
+      const insideCaveAtPos = isInsideCave(p.x, p.z);
 
-      if (this.hasDivingTool && structY === null && groundY < -1.4 && p.y < WATER_Y + 0.35) {
+      if (!insideCaveAtPos && this.hasDivingTool && structY === null && groundY < -1.4 && p.y < WATER_Y + 0.35) {
         this.isUnderwater = true;
-      } else if (p.y >= WATER_Y + 0.35 && (groundY >= -1.4 || structY !== null)) {
+      } else if (insideCaveAtPos || (p.y >= WATER_Y + 0.35 && (groundY >= -1.4 || structY !== null))) {
         this.isUnderwater = false;
       }
 
@@ -2448,7 +2813,14 @@ export class StardustGameEngine {
           this.onGround = false;
           this.squashY = 1.15;
           cozyAudio.playJump();
-          const surfPreset = groundY < 0.05 && structY === null ? 'splash' : groundY < 1.65 ? 'sand' : 'dust';
+          const surfPreset =
+            insideCaveAtPos || structY !== null
+              ? 'dust'
+              : groundY < 0.05
+                ? 'splash'
+                : groundY < 1.65
+                  ? 'sand'
+                  : 'dust';
           this.vfx.spawnBurst(p.x, p.y + 0.1, p.z, surfPreset, 6);
         }
         const preLandVelY = this.playerVelY;
@@ -2461,10 +2833,10 @@ export class StardustGameEngine {
             const impactStrength = Math.min(1, Math.abs(preLandVelY) / 14);
             this.squashY = 1.0 - 0.18 * impactStrength;
             const surf =
-              groundY < 0.05 && structY === null
-                ? 'water'
-                : structY !== null || isInsideCave(p.x, p.z)
-                  ? 'stone'
+              insideCaveAtPos || structY !== null
+                ? 'stone'
+                : groundY < 0.05
+                  ? 'water'
                   : groundY < 1.65
                     ? 'sand'
                     : 'grass';
@@ -2497,11 +2869,12 @@ export class StardustGameEngine {
         this.world.player.group.rotation.y = curYaw + diff * Math.min(1, 12 * dt);
 
         if (this.onGround || this.isUnderwater) {
-          const surface =
-            this.isUnderwater || (groundY < 0.05 && structY === null)
-              ? 'water'
-              : structY !== null || isInsideCave(p.x, p.z)
-                ? 'stone'
+          const surface = this.isUnderwater
+            ? 'water'
+            : insideCaveAtPos || structY !== null
+              ? 'stone'
+              : groundY < 0.05
+                ? 'water'
                 : groundY < 1.65
                   ? 'sand'
                   : 'grass';
@@ -2526,10 +2899,18 @@ export class StardustGameEngine {
       }
     }
 
-    // Articulated Walk / Idle Limb Animation + Squash & Stretch + Movement Lean + Rod Flex
+    this.isPlayerMoving = isMoving;
+
+    // Articulated Walk / Idle / Boat Sitting Pose + Squash & Stretch + Movement Lean + Rod Flex
     this.squashY = THREE.MathUtils.damp(this.squashY, 1.0, 14, dt);
     const invXZ = 1 / Math.sqrt(Math.max(0.7, this.squashY));
     this.world.player.visuals.scale.set(invXZ, this.squashY, invXZ);
+    this.world.player.visuals.position.y = THREE.MathUtils.damp(
+      this.world.player.visuals.position.y,
+      this.isOnBoat ? -0.34 : 0,
+      14,
+      dt
+    );
 
     const targetLeanX = isMoving && !this.isOnBoat ? -0.09 : 0;
     const targetLeanZ = isMoving && !this.isOnBoat ? -strafeInput * 0.05 : 0;
@@ -2538,8 +2919,15 @@ export class StardustGameEngine {
     this.world.player.visuals.rotation.x = this.visualLeanX;
     this.world.player.visuals.rotation.z = this.visualLeanZ;
 
-    if (this.fishing.phase === 'casting') {
-      this.world.player.rod.rotation.x = THREE.MathUtils.damp(this.world.player.rod.rotation.x, -0.52, 16, dt);
+    if (this.fishing.phase === 'charging') {
+      this.world.player.rod.rotation.x = THREE.MathUtils.damp(
+        this.world.player.rod.rotation.x,
+        0.22 + this.fishing.castPower * 0.45,
+        14,
+        dt
+      );
+    } else if (this.fishing.phase === 'casting') {
+      this.world.player.rod.rotation.x = THREE.MathUtils.damp(this.world.player.rod.rotation.x, -0.58, 16, dt);
     } else if (this.fishing.phase === 'biting') {
       this.world.player.rod.rotation.x = -0.25 + Math.sin(elapsed * 28) * 0.14;
     } else if (this.fishing.phase === 'reeling') {
@@ -2554,7 +2942,35 @@ export class StardustGameEngine {
       this.world.player.rod.rotation.x = THREE.MathUtils.damp(this.world.player.rod.rotation.x, 0, 10, dt);
     }
 
-    if (isMoving && !this.isOnBoat) {
+    if (this.isOnBoat) {
+      // Realistic boat sitting posture: legs bent forward, hands resting on oars/tiller
+      this.world.player.legL.rotation.x = THREE.MathUtils.damp(
+        this.world.player.legL.rotation.x,
+        1.28,
+        12,
+        dt
+      );
+      this.world.player.legR.rotation.x = THREE.MathUtils.damp(
+        this.world.player.legR.rotation.x,
+        1.28,
+        12,
+        dt
+      );
+      const boatArmSway = Math.abs(this.boatSpeedSmooth) > 1.5 ? Math.sin(elapsed * 4.5) * 0.08 : Math.sin(elapsed * 2.0) * 0.03;
+      this.world.player.armL.rotation.x = THREE.MathUtils.damp(
+        this.world.player.armL.rotation.x,
+        0.62 + boatArmSway,
+        10,
+        dt
+      );
+      this.world.player.armR.rotation.x = THREE.MathUtils.damp(
+        this.world.player.armR.rotation.x,
+        0.62 - boatArmSway,
+        10,
+        dt
+      );
+      this.world.player.scarfTail.rotation.x = 0.35 + Math.sin(elapsed * 4.0) * 0.12;
+    } else if (isMoving) {
       this.walkPhase += dt * 7.5;
       const swing = Math.sin(this.walkPhase) * 0.48;
       this.world.player.legL.rotation.x = swing;
@@ -2636,28 +3052,153 @@ export class StardustGameEngine {
 
     if (insideCave) {
       this.scene.background = this.caveBgColor;
-      this.world.hemiLight.intensity = THREE.MathUtils.damp(this.world.hemiLight.intensity, 0.08, 6, dt);
+      this.world.hemiLight.intensity = THREE.MathUtils.damp(this.world.hemiLight.intensity, 0.14, 6, dt);
       this.world.sunLight.intensity = THREE.MathUtils.damp(this.world.sunLight.intensity, 0.0, 6, dt);
-      fog.color.lerp(_colA.set('#040507'), 8 * dt);
-      const targetCaveFog = shouldLight ? 0.022 : 0.055;
+      fog.color.lerp(_colA.set('#05070d'), 8 * dt);
+      const targetCaveFog = shouldLight ? 0.0095 : 0.036;
       fog.density = THREE.MathUtils.damp(fog.density, targetCaveFog, 6, dt);
     } else if (this.isUnderwater) {
       this.scene.background = this.clearSkyColor;
       this.world.hemiLight.intensity = THREE.MathUtils.damp(this.world.hemiLight.intensity, 0.85, 5, dt);
       this.world.sunLight.intensity = THREE.MathUtils.damp(this.world.sunLight.intensity, 0.9, 5, dt);
       fog.color.lerp(_colA.set('#133b4d'), 5 * dt);
-      fog.density = THREE.MathUtils.damp(fog.density, 0.015, 5, dt);
+      const uwFogTarget = this.settings.graphics.fogEnabled
+        ? 0.015 * this.settings.graphics.fogDensityScale
+        : 0;
+      fog.density = THREE.MathUtils.damp(fog.density, uwFogTarget, 5, dt);
     } else {
       this.scene.background = this.clearSkyColor;
       this.world.hemiLight.intensity = THREE.MathUtils.damp(this.world.hemiLight.intensity, 1.28, 4, dt);
       this.world.sunLight.intensity = THREE.MathUtils.damp(this.world.sunLight.intensity, 2.05, 4, dt);
       fog.color.lerp(_colA.set('#dff0f8'), 4 * dt);
-      fog.density = THREE.MathUtils.damp(fog.density, 0.0011, 4, dt);
+      const openFogTarget = this.settings.graphics.fogEnabled
+        ? 0.0011 * this.settings.graphics.fogDensityScale
+        : 0;
+      fog.density = THREE.MathUtils.damp(fog.density, openFogTarget, 4, dt);
     }
 
-    this.world.player.rod.visible = this.hasFishingRod && !this.isUnderwater;
+    // Held Item Switching synced with active Hotbar slot & active fishing state
+    const hi = this.world.player.heldItems;
+    const isFishingActive = this.fishing.phase !== 'idle' && this.fishing.phase !== 'caught' && this.fishing.phase !== 'escaped';
+    hi.rod.visible = this.hasFishingRod && !this.isUnderwater && (this.selectedSlot === 0 || isFishingActive);
+    hi.key.visible = this.hasBoatKey && this.selectedSlot === 1 && !isFishingActive && !this.isUnderwater;
+    hi.flashlight.visible = this.hasFlashlight && this.selectedSlot === 2 && !isFishingActive;
+    hi.diving.visible = this.hasDivingTool && this.selectedSlot === 3 && !isFishingActive;
+    hi.fish.visible = this.fishInventory.length > 0 && this.selectedSlot === 4 && !isFishingActive && !this.isUnderwater;
+    hi.scroll.visible = this.hasSacredScroll && this.selectedSlot === 5 && !isFishingActive && !this.isUnderwater;
 
     this.updateCameraTransform(dt, elapsed);
+  }
+
+  private updateArea5Guards(dt: number, elapsed: number): void {
+    const p = this.world.player.group.position;
+    const inArea5Lowlands = getAreaAt(p.x, p.z) === 5 && !this.isOnBoat && !this.isUnderwater && p.y < 28;
+    const canChase =
+      inArea5Lowlands &&
+      !this.endingCompleted &&
+      this.m5RunesSolved < 3 &&
+      this.guardCooldownTimer <= 0;
+
+    for (const guard of this.world.guards) {
+      const gp = guard.group.position;
+      const distPlayer = Math.hypot(p.x - gp.x, p.z - gp.z);
+
+      let spotted = false;
+      if (canChase && distPlayer < 22) {
+        if (distPlayer < 8.5) {
+          spotted = true;
+        } else {
+          // Guard forward is local -Z!
+          const fwdX = -Math.sin(guard.group.rotation.y);
+          const fwdZ = -Math.cos(guard.group.rotation.y);
+          const toPlayerX = (p.x - gp.x) / distPlayer;
+          const toPlayerZ = (p.z - gp.z) / distPlayer;
+          const dot = fwdX * toPlayerX + fwdZ * toPlayerZ;
+          if (dot > 0.38) {
+            spotted = true;
+          }
+        }
+      }
+
+      if (spotted) {
+        const dx = p.x - gp.x;
+        const dz = p.z - gp.z;
+        const d = Math.max(0.001, Math.hypot(dx, dz));
+        const targetYaw = Math.atan2(-dx, -dz);
+        let diff = targetYaw - guard.group.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        guard.group.rotation.y += diff * Math.min(1, 10 * dt);
+
+        if (d < 3.6) {
+          this.openGuardCatchDialog();
+          return;
+        }
+
+        const speed = 5.6;
+        gp.x += (dx / d) * speed * dt;
+        gp.z += (dz / d) * speed * dt;
+        gp.y = getTerrainHeight(gp.x, gp.z);
+
+        guard.walkPhase += dt * 11.0;
+        const swing = Math.sin(guard.walkPhase) * 0.58;
+        guard.legL.rotation.x = swing;
+        guard.legR.rotation.x = -swing;
+        guard.armL.rotation.x = -swing * 0.65;
+        guard.armR.rotation.x = 0.4 + swing * 0.35;
+      } else if (guard.mode === 'roaming' && guard.waypoints.length > 1) {
+        const wp = guard.waypoints[guard.waypointIdx];
+        const dx = wp.x - gp.x;
+        const dz = wp.z - gp.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 1.2) {
+          guard.waypointIdx = (guard.waypointIdx + 1) % guard.waypoints.length;
+        } else {
+          const targetYaw = Math.atan2(-dx, -dz);
+          let diff = targetYaw - guard.group.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          guard.group.rotation.y += diff * Math.min(1, 6 * dt);
+
+          const speed = 2.6;
+          gp.x += (dx / d) * speed * dt;
+          gp.z += (dz / d) * speed * dt;
+          gp.y = getTerrainHeight(gp.x, gp.z);
+
+          guard.walkPhase += dt * 6.0;
+          const swing = Math.sin(guard.walkPhase) * 0.4;
+          guard.legL.rotation.x = swing;
+          guard.legR.rotation.x = -swing;
+          guard.armL.rotation.x = -swing * 0.55;
+          guard.armR.rotation.x = swing * 0.35;
+        }
+      } else {
+        // Static guard returns gently to post if previously pulled
+        const dx = guard.homePos.x - gp.x;
+        const dz = guard.homePos.z - gp.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.6) {
+          const targetYaw = Math.atan2(-dx, -dz);
+          guard.group.rotation.y = targetYaw;
+          gp.x += (dx / d) * 2.4 * dt;
+          gp.z += (dz / d) * 2.4 * dt;
+          gp.y = getTerrainHeight(gp.x, gp.z);
+          guard.walkPhase += dt * 5.5;
+          const swing = Math.sin(guard.walkPhase) * 0.35;
+          guard.legL.rotation.x = swing;
+          guard.legR.rotation.x = -swing;
+        } else {
+          let diff = guard.homeYaw - guard.group.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          guard.group.rotation.y += diff * Math.min(1, 4 * dt) + Math.sin(elapsed * 0.5 + guard.homeYaw) * 0.002;
+          guard.legL.rotation.x = THREE.MathUtils.damp(guard.legL.rotation.x, 0, 8, dt);
+          guard.legR.rotation.x = THREE.MathUtils.damp(guard.legR.rotation.x, 0, 8, dt);
+          guard.armL.rotation.x = THREE.MathUtils.damp(guard.armL.rotation.x, 0, 8, dt);
+          guard.armR.rotation.x = THREE.MathUtils.damp(guard.armR.rotation.x, 0, 8, dt);
+        }
+      }
+    }
   }
 
   private updateCameraTransform(dt: number, elapsed = 0): void {
@@ -2697,8 +3238,10 @@ export class StardustGameEngine {
       const minGround = insideLighthouse ? p.y + 1.4 : getTerrainHeight(p.x + ox, p.z + oz) + 1.2;
       _v1.set(p.x + ox, Math.max(minGround, p.y + oy), p.z + oz);
       if (this.isUnderwater) _v1.y = Math.min(_v1.y, WATER_Y - 0.35);
+      const inCaveCam = isInsideCave(p.x, p.z);
+      if (inCaveCam) _v1.y = Math.min(_v1.y, 60);
 
-      // Raycast anti-clipping: pull 3P camera inward if obstructed by caves, walls, cottages or cliffs!
+      // Raycast anti-clipping: use tiny 6-box caveOccluders inside cave (zero dome raycast!), cameraOccluders outdoors
       const focusY = p.y + 1.85;
       _v2.set(p.x, focusY, p.z);
       _v3.subVectors(_v1, _v2);
@@ -2708,7 +3251,8 @@ export class StardustGameEngine {
         this.raycaster.set(_v2, _v3);
         this.raycaster.near = 0.45;
         this.raycaster.far = desiredDist;
-        const hits = this.raycaster.intersectObjects(this.world.cameraOccluders, true);
+        const occluderList = inCaveCam ? this.world.caveOccluders : this.world.cameraOccluders;
+        const hits = this.raycaster.intersectObjects(occluderList, true);
         if (hits.length > 0 && hits[0].distance < desiredDist) {
           const safeDist = Math.max(1.15, hits[0].distance - 0.55);
           _v1.copy(_v2).addScaledVector(_v3, safeDist);
@@ -2745,6 +3289,17 @@ export class StardustGameEngine {
     const nearest = this.getNearestInteractable();
     const boatPrompt = this.getBoatInteraction();
     const fishZone = this.detectFishingZone();
+
+    // Project Andy's shoulder position to screen percentage for contextual [F] float prompt
+    let playerScreenPos: { x: number; y: number } | null = null;
+    if (this.started && this.cameraMode === 'third-person') {
+      _v6.set(p.x, p.y + 1.55, p.z).project(this.camera);
+      if (_v6.z > -1 && _v6.z < 1) {
+        const sx = THREE.MathUtils.clamp((_v6.x * 0.5 + 0.5) * 100 + 4.5, 10, 88);
+        const sy = THREE.MathUtils.clamp((-_v6.y * 0.5 + 0.5) * 100 - 2.0, 14, 82);
+        playerScreenPos = { x: sx, y: sy };
+      }
+    }
 
     const snap: GameSnapshot = {
       started: this.started,
@@ -2799,9 +3354,14 @@ export class StardustGameEngine {
       fishingZoneLabel: fishZone.label || null,
       isEpicSpot: fishZone.isHotspot,
       fishing: { ...this.fishing },
+      isPlayerMoving: this.isPlayerMoving,
+      playerScreenPos,
       monologue: this.monologue,
       toast: this.toast,
       feedbackDelta: this.feedbackDelta,
+      catchBanner: this.catchBanner,
+      flashVignette: this.flashVignette,
+      guardCooldown: Math.ceil(this.guardCooldownTimer),
       traumaAlert: this.traumaAlertTimer > 0 || (this.isUnderwater && this.oxygen < 30),
       playerPos: { x: p.x, y: p.y, z: p.z },
     };
@@ -2844,6 +3404,8 @@ export class StardustGameEngine {
     dom.removeEventListener('webglcontextlost', this.onContextLost);
     this.vfx.dispose();
     this.postPipeline.dispose();
+    this.envTexture?.dispose();
+    this.envTexture = null;
     this.world.dispose();
     this.renderer.dispose();
     if (dom.parentNode === this.container) {

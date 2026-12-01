@@ -7,6 +7,9 @@ import {
   ActiveModal,
   AreaId,
   CutsceneState,
+  DEFAULT_GAME_SETTINGS,
+  DEFAULT_GRAPHICS_SETTINGS,
+  DEFAULT_POST_PROCESS_SETTINGS,
   DialogState,
   GameSettings,
   GameSnapshot,
@@ -63,14 +66,20 @@ const INITIAL_SNAPSHOT: GameSnapshot = {
     phase: 'idle',
     habitat: 'coast',
     isHotspot: false,
+    castPower: 0,
     progress: 0,
     tension: 35,
     targetSweetSpot: 55,
     sweetWidth: 28,
   },
+  isPlayerMoving: false,
+  playerScreenPos: null,
   monologue: null,
   toast: null,
   feedbackDelta: null,
+  catchBanner: null,
+  flashVignette: null,
+  guardCooldown: 0,
   traumaAlert: false,
   playerPos: { x: 30, y: 1, z: 198 },
 };
@@ -86,12 +95,11 @@ export default function App() {
   const [rewardPopup, setRewardPopup] = useState<RewardPopupState | null>(null);
   const [cutscene, setCutscene] = useState<CutsceneState | null>(null);
   const [transitionOpacity, setTransitionOpacity] = useState(0);
-  const [settings, setSettings] = useState<GameSettings>({
-    musicVolume: 0.8,
-    sfxVolume: 0.8,
-    mouseSensitivity: 1.0,
-    atmosphereFx: true,
-  });
+  const [settings, setSettings] = useState<GameSettings>(() => ({
+    ...DEFAULT_GAME_SETTINGS,
+    graphics: { ...DEFAULT_GRAPHICS_SETTINGS },
+    postProcess: { ...DEFAULT_POST_PROCESS_SETTINGS },
+  }));
 
   const triggerTransition = useCallback(() => {
     if (transitionTimerRef.current !== null) {

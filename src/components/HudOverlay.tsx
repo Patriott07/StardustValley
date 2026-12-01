@@ -13,7 +13,35 @@ import {
 import { cozyAudio } from '../game/audio';
 import { MISSIONS } from '../game/data';
 import { GAME_TEXTS, formatText } from '../game/textStore';
-import { ActiveModal, GameSnapshot } from '../game/types';
+import { ActiveModal, FishRarity, GameSnapshot } from '../game/types';
+
+function getCatchCardClasses(rarity: FishRarity): {
+  card: string;
+  badge: string;
+} {
+  switch (rarity) {
+    case 'Legendaris':
+      return {
+        card: 'border-amber-400 bg-gradient-to-r from-amber-50/95 via-yellow-50/95 to-orange-50/95 text-amber-950 shadow-amber-200/60',
+        badge: 'bg-amber-400/30 text-amber-900 border-amber-400/70',
+      };
+    case 'Epik':
+      return {
+        card: 'border-purple-400 bg-gradient-to-r from-purple-50/95 to-fuchsia-50/95 text-purple-950 shadow-purple-200/60',
+        badge: 'bg-purple-500/20 text-purple-900 border-purple-400/60',
+      };
+    case 'Langka':
+      return {
+        card: 'border-sky-300 bg-gradient-to-r from-sky-50/95 to-cyan-50/95 text-sky-950 shadow-sky-200/60',
+        badge: 'bg-sky-500/15 text-sky-800 border-sky-300',
+      };
+    default:
+      return {
+        card: 'border-emerald-200 bg-white/94 text-slate-800 shadow-slate-200/50',
+        badge: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+      };
+  }
+}
 
 interface HudOverlayProps {
   snap: GameSnapshot;
@@ -121,7 +149,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     snap.fishing.sweetWidth / 2;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-4">
+    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-4 pb-2.5">
       {/* Subtle Non-Intrusive Screen Edge Alert for Low Oxygen / Water Trauma */}
       {snap.traumaAlert && (
         <div
@@ -132,9 +160,45 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         />
       )}
 
+      {/* Brief Flash Vignette on Repeat Fish Catch (White) or Rare/Legendary Chest Open (Purple / Gold) */}
+      {snap.flashVignette && (
+        <div
+          key={snap.flashVignette.id}
+          className="pointer-events-none fixed inset-0 z-0 transition-opacity duration-300"
+          style={{
+            boxShadow:
+              snap.flashVignette.color === 'gold'
+                ? 'inset 0 0 130px rgba(251, 191, 36, 0.56)'
+                : snap.flashVignette.color === 'purple'
+                  ? 'inset 0 0 125px rgba(168, 85, 247, 0.50)'
+                  : 'inset 0 0 115px rgba(255, 255, 255, 0.58)',
+          }}
+        />
+      )}
+
+      {/* Floating [F] Fishing Prompt Next to Andy ONLY when standing still */}
+      {snap.canFishHere &&
+        !snap.isPlayerMoving &&
+        snap.fishing.phase === 'idle' &&
+        snap.playerScreenPos && (
+          <button
+            onClick={() => {
+              cozyAudio.playUiClick();
+              onFishAction();
+            }}
+            style={{
+              left: `${snap.playerScreenPos.x}%`,
+              top: `${snap.playerScreenPos.y}%`,
+            }}
+            className="pointer-events-auto fixed z-20 -translate-y-1/2 rounded-xl border border-teal-400/50 bg-teal-600/95 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg hover:bg-teal-500 whitespace-nowrap cursor-pointer active:scale-95"
+          >
+            [F] {snap.fishingZoneLabel ?? tHud.defaultFishBtn}
+          </button>
+        )}
+
       {/* Top Row: Clean Frosted Pearl Cards (Zero Muddy Brown) */}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col items-start gap-2.5">
+        <div className="flex flex-col items-start gap-2">
           <div className="pointer-events-auto max-w-sm rounded-2xl border border-white/80 bg-white/86 px-4 py-3 text-slate-800 shadow-lg">
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <Compass className="h-3.5 w-3.5 text-teal-600 shrink-0" />
@@ -159,22 +223,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
-          {snap.canFishHere && snap.fishing.phase === 'idle' && (
-            <div className="pointer-events-auto flex flex-col items-start gap-1.5">
-              {snap.isEpicSpot && (
-                <div className="rounded-xl border border-amber-300 bg-amber-50/95 px-3.5 py-1.5 text-xs font-bold text-amber-800 shadow-md">
-                  {tHud.epicSpotBanner}
-                </div>
-              )}
-              <button
-                onClick={() => {
-                  cozyAudio.playUiClick();
-                  onFishAction();
-                }}
-                className="rounded-xl border border-teal-500/40 bg-teal-600/95 px-4 py-2 text-xs font-semibold text-white shadow-lg hover:bg-teal-500 whitespace-nowrap shrink-0 cursor-pointer transition-transform active:scale-95"
-              >
-                [F] {snap.fishingZoneLabel ?? tHud.defaultFishBtn}
-              </button>
+          {snap.canFishHere && snap.isEpicSpot && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50/95 px-3.5 py-1.5 text-xs font-bold text-amber-800 shadow-md">
+              {tHud.epicSpotBanner}
             </div>
           )}
         </div>
@@ -232,20 +283,32 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </button>
           </div>
 
-          {snap.feedbackDelta && (
-            <div
-              key={snap.feedbackDelta.id}
-              className={`rounded-xl border px-3 py-1 text-xs font-bold shadow-md transition-all duration-150 ${
-                snap.feedbackDelta.tone === 'stardust'
-                  ? 'border-amber-300 bg-amber-50/95 text-amber-800'
-                  : snap.feedbackDelta.tone === 'warning'
-                    ? 'border-red-300 bg-red-50/95 text-red-700'
-                    : 'border-emerald-300 bg-emerald-50/95 text-emerald-800'
-              }`}
-            >
-              {snap.feedbackDelta.text}
-            </div>
-          )}
+          {snap.catchBanner && (() => {
+            const cls = getCatchCardClasses(snap.catchBanner.rarity);
+            return (
+              <div
+                key={snap.catchBanner.id}
+                className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2 shadow-lg ${cls.card}`}
+              >
+                <span
+                  className="h-3.5 w-3.5 rounded-full border border-slate-900/20 shrink-0"
+                  style={{ backgroundColor: snap.catchBanner.color }}
+                />
+                <div className="text-xs leading-tight">
+                  <div className="flex items-center gap-2 font-bold">
+                    <span>{snap.catchBanner.name}</span>
+                    <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${cls.badge}`}>
+                      {snap.catchBanner.rarity}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-medium opacity-85 font-mono-tabular">
+                    {snap.catchBanner.weightKg} kg · +{snap.catchBanner.coinValue} Coin
+                    {snap.catchBanner.isNew ? ' · Baru!' : ''}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {snap.traumaAlert && (
             <div className="flex items-center gap-1.5 rounded-xl border border-red-300 bg-red-50/95 px-3 py-1.5 text-xs font-bold text-red-700 shadow-md">
@@ -272,11 +335,27 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         )}
 
-        {/* Fishing Reeling / Bite Bar */}
+        {/* Fishing Charging / Reeling / Bite Bar (60FPS Smooth Zero-Lag Updates) */}
         {snap.fishing.phase !== 'idle' &&
           snap.fishing.phase !== 'caught' &&
           snap.fishing.phase !== 'escaped' && (
-            <div className="pointer-events-auto w-80 rounded-2xl border border-slate-200 bg-white/94 px-4 py-3 text-slate-800 shadow-xl">
+            <div className="pointer-events-auto w-80 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 text-slate-800 shadow-xl">
+              {snap.fishing.phase === 'charging' && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-teal-800">
+                    <span>{tHud.fishing.charging}</span>
+                    <span className="font-mono-tabular">
+                      {Math.round(snap.fishing.castPower * 100)}%
+                    </span>
+                  </div>
+                  <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className="h-full bg-gradient-to-r from-sky-400 via-teal-500 to-amber-400"
+                      style={{ width: `${Math.round(snap.fishing.castPower * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
               {snap.fishing.phase === 'casting' && (
                 <div className="text-center text-xs font-medium text-slate-600">
                   {tHud.fishing.casting}
@@ -299,7 +378,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     cozyAudio.playUiClick();
                     onFishAction();
                   }}
-                  className="w-full rounded-xl bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-500 cursor-pointer transition-transform active:scale-95"
+                  className="w-full rounded-xl bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-500 cursor-pointer active:scale-95"
                 >
                   {tHud.fishing.bitingBtn}
                 </button>
@@ -320,7 +399,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   </div>
                   <div className="relative h-4 w-full overflow-hidden rounded-lg bg-slate-200">
                     <div
-                      className={`absolute top-0 bottom-0 border-x transition-colors duration-100 ${
+                      className={`absolute top-0 bottom-0 border-x ${
                         inSweetSpot
                           ? 'border-teal-700 bg-teal-400/85'
                           : 'border-teal-600 bg-teal-400/50'
@@ -331,7 +410,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                       }}
                     />
                     <div
-                      className={`absolute top-0 bottom-0 w-2.5 rounded shadow transition-colors duration-100 ${
+                      className={`absolute top-0 bottom-0 w-2.5 rounded shadow ${
                         inSweetSpot ? 'bg-emerald-600' : 'bg-amber-500'
                       }`}
                       style={{ left: `calc(${snap.fishing.tension}% - 5px)` }}
@@ -339,7 +418,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                     <div
-                      className={`h-full transition-all duration-75 ${
+                      className={`h-full ${
                         inSweetSpot ? 'bg-emerald-500' : 'bg-teal-600'
                       }`}
                       style={{ width: `${Math.max(0, Math.min(100, snap.fishing.progress))}%` }}
@@ -433,10 +512,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <span className="font-mono-tabular font-bold text-sky-700">[Tab]</span>
               <span>{snap.cameraMode === 'third-person' ? '3P' : '1P'}</span>
             </button>
-          </div>
-
-          <div className="rounded-xl bg-white/80 px-3 py-1 text-[11px] font-medium text-slate-600 shadow-sm">
-            {tHud.controlsBar}
           </div>
         </div>
       </div>

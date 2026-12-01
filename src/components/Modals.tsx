@@ -10,18 +10,62 @@ import {
   X,
 } from 'lucide-react';
 import { cozyAudio } from '../game/audio';
-import { AREAS, FISH_SPECIES, MISSIONS } from '../game/data';
+import {
+  AREAS,
+  FISH_SPECIES,
+  MAX_TOOL_LEVEL,
+  MISSIONS,
+  ROD_UPGRADE_COSTS,
+} from '../game/data';
 import { GAME_TEXTS, formatText } from '../game/textStore';
 import {
   ActiveModal,
   CutsceneState,
+  DEFAULT_POST_PROCESS_SETTINGS,
   DialogChoice,
   DialogState,
+  FishRarity,
   GameSettings,
   GameSnapshot,
+  GraphicsQualityPreset,
+  PostProcessSettings,
   RewardPopupState,
   RewardVisualType,
 } from '../game/types';
+
+function getFishBookCardStyle(rarity: FishRarity, caught: boolean): {
+  card: string;
+  badge: string;
+} {
+  if (!caught) {
+    return {
+      card: 'border-slate-200/80 bg-slate-50/75 opacity-75',
+      badge: 'bg-slate-200/70 text-slate-600 border-slate-300',
+    };
+  }
+  switch (rarity) {
+    case 'Legendaris':
+      return {
+        card: 'border-amber-300 bg-gradient-to-br from-amber-50 via-yellow-50/90 to-orange-50/80 shadow-sm',
+        badge: 'bg-amber-400/25 text-amber-900 border-amber-400/70',
+      };
+    case 'Epik':
+      return {
+        card: 'border-purple-300 bg-gradient-to-br from-purple-50 to-fuchsia-50/85 shadow-sm',
+        badge: 'bg-purple-500/15 text-purple-900 border-purple-400/60',
+      };
+    case 'Langka':
+      return {
+        card: 'border-sky-300 bg-gradient-to-br from-sky-50 to-cyan-50/85',
+        badge: 'bg-sky-500/15 text-sky-800 border-sky-300',
+      };
+    default:
+      return {
+        card: 'border-emerald-200 bg-emerald-50/45',
+        badge: 'bg-emerald-100/80 text-emerald-800 border-emerald-200',
+      };
+  }
+}
 
 function renderHighlightedDialogText(text: string): React.ReactNode {
   const parts = text.split(/(\[\[.*?\]\])/g);
@@ -93,7 +137,11 @@ export const Modals: React.FC<ModalsProps> = ({
   if (!snap.started) {
     return (
       <div className="fixed inset-0 z-20 flex items-center justify-center bg-gradient-to-t from-slate-900/45 via-sky-950/15 to-transparent p-6">
-        <div className="w-full max-w-lg rounded-3xl border border-white/85 bg-white/92 p-7 text-slate-800 shadow-2xl">
+        <div
+          className={`w-full rounded-3xl border border-white/85 bg-white/92 p-7 text-slate-800 shadow-2xl transition-all ${
+            homeView === 'setting' ? 'max-w-2xl' : 'max-w-lg'
+          }`}
+        >
           {homeView === 'main' && (
             <div className="text-center">
               <p className="text-xs font-semibold tracking-wide text-teal-700">
@@ -231,11 +279,11 @@ export const Modals: React.FC<ModalsProps> = ({
 
   if (activeModal === 'none') return null;
 
-  // 2. LIVE-CAMERA DIALOG BOX (With vivid keyword visual cues!)
+  // 2. LIVE-CAMERA DIALOG BOX (Docked cleanly with bottom hotbar level!)
   if (activeModal === 'dialog' && dialog) {
     const isLast = dialog.lineIndex >= dialog.lines.length - 1;
     return (
-      <div className="pointer-events-none fixed inset-0 z-30 flex items-end justify-center p-6 pb-24">
+      <div className="pointer-events-none fixed inset-0 z-30 flex items-end justify-center p-4 pb-3">
         <div className="pointer-events-auto w-full max-w-2xl rounded-2xl border border-white/85 bg-white/95 p-5 text-slate-800 shadow-2xl">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -362,7 +410,11 @@ export const Modals: React.FC<ModalsProps> = ({
     };
     return (
       <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/45 p-4">
-        <div className="w-full max-w-lg rounded-3xl border border-white/85 bg-white/96 p-6 text-slate-800 shadow-2xl">
+        <div
+          className={`w-full rounded-3xl border border-white/85 bg-white/96 p-6 text-slate-800 shadow-2xl transition-all ${
+            pauseView === 'option' ? 'max-w-2xl' : 'max-w-lg'
+          }`}
+        >
           {pauseView === 'menu' && (
             <div className="space-y-3 text-center">
               <h2 className="font-display text-2xl font-bold text-slate-900">{tM.pause.title}</h2>
@@ -513,12 +565,15 @@ export const Modals: React.FC<ModalsProps> = ({
     );
   }
 
-  // 4. MARKET MODAL (Fish -> Gold Coin ONLY, 5 Coin = 1 Stardust, Gear Upgrades)
+  // 4. MARKET MODAL (Fish -> Gold Coin ONLY, 20 Coin = 1 Stardust, Lv.1..6 Rod Upgrades, Conditional Diving Tank)
   if (activeModal === 'market') {
     const totalFishCoins = snap.fishInventory.reduce((sum, item) => {
       const sp = FISH_SPECIES.find((f) => f.id === item.speciesId);
       return sum + (sp ? sp.coinValue * item.count : 0);
     }, 0);
+    const isRodMax = snap.toolLevel >= MAX_TOOL_LEVEL;
+    const nextRodLevel = snap.toolLevel + 1;
+    const nextRodCost = isRodMax ? 0 : ROD_UPGRADE_COSTS[snap.toolLevel];
 
     return (
       <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/45 p-4">
@@ -585,9 +640,9 @@ export const Modals: React.FC<ModalsProps> = ({
             </div>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { coins: 5, dust: 1 },
-                { coins: 25, dust: 5 },
-                { coins: 50, dust: 10 },
+                { coins: 20, dust: 1 },
+                { coins: 100, dust: 5 },
+                { coins: 200, dust: 10 },
               ].map((tier) => (
                 <button
                   key={tier.coins}
@@ -605,38 +660,48 @@ export const Modals: React.FC<ModalsProps> = ({
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div
+            className={`mt-3 grid grid-cols-1 gap-2 ${
+              snap.hasDivingTool ? 'sm:grid-cols-2' : ''
+            }`}
+          >
             <button
               onClick={onUpgradeRod}
-              disabled={snap.toolLevel >= 2 || snap.goldCoins < 25}
+              disabled={isRodMax || snap.goldCoins < nextRodCost}
               className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-xs hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
             >
               <div>
                 <div className="font-semibold text-slate-900">
-                  {snap.toolLevel >= 2 ? tM.market.rodMax : tM.market.rodUpgrade}
+                  {isRodMax
+                    ? tM.market.rodMax
+                    : formatText(tM.market.rodUpgrade, { level: nextRodLevel })}
                 </div>
                 <div className="text-slate-500">
-                  {snap.toolLevel >= 2 ? tM.market.rodMaxDesc : tM.market.rodCost}
+                  {isRodMax
+                    ? tM.market.rodMaxDesc
+                    : formatText(tM.market.rodCost, { cost: nextRodCost })}
                 </div>
               </div>
               <Fish className="h-4 w-4 text-teal-600" />
             </button>
 
-            <button
-              onClick={onUpgradeOxygenTank}
-              disabled={snap.oxygenTankLevel >= 2 || snap.goldCoins < 35}
-              className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-xs hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-            >
-              <div>
-                <div className="font-semibold text-slate-900">
-                  {snap.oxygenTankLevel >= 2 ? tM.market.tankMax : tM.market.tankUpgrade}
+            {snap.hasDivingTool && (
+              <button
+                onClick={onUpgradeOxygenTank}
+                disabled={snap.oxygenTankLevel >= 2 || snap.goldCoins < 35}
+                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-xs hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+              >
+                <div>
+                  <div className="font-semibold text-slate-900">
+                    {snap.oxygenTankLevel >= 2 ? tM.market.tankMax : tM.market.tankUpgrade}
+                  </div>
+                  <div className="text-slate-500">
+                    {snap.oxygenTankLevel >= 2 ? tM.market.tankMaxDesc : tM.market.tankCost}
+                  </div>
                 </div>
-                <div className="text-slate-500">
-                  {snap.oxygenTankLevel >= 2 ? tM.market.tankMaxDesc : tM.market.tankCost}
-                </div>
-              </div>
-              <Sparkles className="h-4 w-4 text-sky-600" />
-            </button>
+                <Sparkles className="h-4 w-4 text-sky-600" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -758,18 +823,29 @@ export const Modals: React.FC<ModalsProps> = ({
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {FISH_SPECIES.map((sp) => {
                   const caught = snap.caughtSpeciesIds.includes(sp.id);
+                  const style = getFishBookCardStyle(sp.rarity, caught);
                   return (
                     <div
                       key={sp.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                      className={`rounded-xl border p-3 text-xs ${style.card}`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-900">
-                          {caught ? sp.name : tM.journal.uncaught}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-slate-900/20 shrink-0"
+                            style={{ backgroundColor: caught ? sp.color : '#cbd5e1' }}
+                          />
+                          <span className="font-semibold text-slate-900">
+                            {caught ? sp.name : tM.journal.uncaught}
+                          </span>
+                        </div>
+                        <span
+                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${style.badge}`}
+                        >
+                          {sp.rarity}
                         </span>
-                        <span className="font-medium text-teal-700">{sp.rarity}</span>
                       </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
+                      <div className="mt-1 text-[11px] text-slate-600">
                         {formatText(tM.journal.fishMeta, {
                           habitat: sp.habitat,
                           coins: sp.coinValue,
@@ -912,86 +988,625 @@ export const Modals: React.FC<ModalsProps> = ({
   return null;
 };
 
+const COZY_POST_PRESETS: Record<
+  'calm' | 'sunset' | 'pastel' | 'mystic',
+  PostProcessSettings
+> = {
+  calm: { ...DEFAULT_POST_PROCESS_SETTINGS },
+  sunset: {
+    ...DEFAULT_POST_PROCESS_SETTINGS,
+    bloomStrength: 0.24,
+    bloomThreshold: 1.28,
+    exposure: 1.01,
+    contrast: 1.04,
+    saturation: 1.1,
+    temperature: 0.14,
+    tint: 0.02,
+    splitStrength: 0.14,
+    shadowTint: '#3f2e56',
+    highlightTint: '#ffd8a8',
+    vignetteIntensity: 0.12,
+    vignetteColor: '#2a1810',
+  },
+  pastel: {
+    ...DEFAULT_POST_PROCESS_SETTINGS,
+    bloomStrength: 0.2,
+    bloomRadius: 0.45,
+    bloomThreshold: 1.32,
+    exposure: 1.04,
+    contrast: 0.94,
+    saturation: 0.92,
+    temperature: 0.05,
+    tint: 0.04,
+    splitStrength: 0.1,
+    shadowTint: '#475569',
+    highlightTint: '#fef3c7',
+    vignetteIntensity: 0.06,
+    vignetteSmoothness: 0.72,
+    vignetteColor: '#1e293b',
+  },
+  mystic: {
+    ...DEFAULT_POST_PROCESS_SETTINGS,
+    bloomStrength: 0.28,
+    bloomRadius: 0.4,
+    bloomThreshold: 1.15,
+    exposure: 0.94,
+    contrast: 1.08,
+    saturation: 1.08,
+    temperature: -0.1,
+    tint: 0.03,
+    splitStrength: 0.16,
+    shadowTint: '#172554',
+    highlightTint: '#c4b5fd',
+    vignetteIntensity: 0.22,
+    vignetteSmoothness: 0.48,
+    vignetteColor: '#090d1a',
+  },
+};
+
+const SettingsSlider: React.FC<{
+  label: string;
+  valueText: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  disabled?: boolean;
+  onChange: (val: number) => void;
+}> = ({ label, valueText, value, min, max, step, disabled, onChange }) => (
+  <label className={`block ${disabled ? 'opacity-50' : ''}`}>
+    <div className="mb-1 flex justify-between font-medium text-slate-700">
+      <span>{label}</span>
+      <span className="font-mono-tabular font-bold text-teal-700">{valueText}</span>
+    </div>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      disabled={disabled}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className="w-full accent-teal-600"
+    />
+  </label>
+);
+
 const SettingsForm: React.FC<{
   settings: GameSettings;
   onChange: (next: GameSettings) => void;
 }> = ({ settings, onChange }) => {
+  const [tab, setTab] = useState<'general' | 'graphics' | 'post'>('general');
   const tSet = GAME_TEXTS.ui.modals.settings;
+  const g = settings.graphics;
+  const pp = settings.postProcess;
+
+  const updateGraphics = (patch: Partial<GameSettings['graphics']>, markCustom = true) => {
+    onChange({
+      ...settings,
+      graphics: {
+        ...g,
+        ...patch,
+        preset: markCustom ? 'custom' : (patch.preset ?? g.preset),
+      },
+    });
+  };
+
+  const applyGraphicsPreset = (preset: GraphicsQualityPreset) => {
+    cozyAudio.playUiClick();
+    if (preset === 'low') {
+      onChange({
+        ...settings,
+        graphics: {
+          preset: 'low',
+          renderScale: 1.0,
+          shadowsEnabled: false,
+          shadowMapSize: 1024,
+          envLighting: false,
+          fogEnabled: true,
+          fogDensityScale: 1.0,
+        },
+      });
+    } else if (preset === 'medium') {
+      onChange({
+        ...settings,
+        graphics: {
+          preset: 'medium',
+          renderScale: 1.0,
+          shadowsEnabled: true,
+          shadowMapSize: 1024,
+          envLighting: false,
+          fogEnabled: true,
+          fogDensityScale: 1.0,
+        },
+      });
+    } else {
+      onChange({
+        ...settings,
+        graphics: {
+          preset: 'high',
+          renderScale: 1.35,
+          shadowsEnabled: true,
+          shadowMapSize: 2048,
+          envLighting: true,
+          fogEnabled: true,
+          fogDensityScale: 1.0,
+        },
+      });
+    }
+  };
+
+  const updatePost = (patch: Partial<PostProcessSettings>) => {
+    onChange({
+      ...settings,
+      postProcess: { ...pp, ...patch },
+    });
+  };
+
   return (
-    <div className="space-y-4 text-xs">
-      <label className="block">
-        <div className="flex justify-between text-slate-700 font-medium mb-1">
-          <span>{tSet.musicLabel}</span>
-          <span className="font-mono-tabular font-bold text-teal-700">
-            {Math.round(settings.musicVolume * 100)}%
-          </span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={settings.musicVolume}
-          onChange={(e) => onChange({ ...settings, musicVolume: Number(e.target.value) })}
-          className="w-full accent-teal-600"
-        />
-      </label>
+    <div className="space-y-3 text-xs">
+      <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+        {(
+          [
+            { id: 'general', label: tSet.tabGeneral },
+            { id: 'graphics', label: tSet.tabGraphics },
+            { id: 'post', label: tSet.tabPostProcess },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              cozyAudio.playUiClick();
+              setTab(item.id);
+            }}
+            className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              tab === item.id
+                ? 'bg-white text-teal-700 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
-      <label className="block">
-        <div className="flex justify-between text-slate-700 font-medium mb-1">
-          <span>{tSet.sfxLabel}</span>
-          <span className="font-mono-tabular font-bold text-teal-700">
-            {Math.round(settings.sfxVolume * 100)}%
-          </span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={settings.sfxVolume}
-          onChange={(e) => onChange({ ...settings, sfxVolume: Number(e.target.value) })}
-          className="w-full accent-teal-600"
-        />
-      </label>
+      <div className="max-h-[58vh] space-y-3.5 overflow-y-auto pr-1">
+        {tab === 'general' && (
+          <>
+            <SettingsSlider
+              label={tSet.musicLabel}
+              valueText={`${Math.round(settings.musicVolume * 100)}%`}
+              value={settings.musicVolume}
+              min={0}
+              max={1}
+              step={0.05}
+              onChange={(v) => onChange({ ...settings, musicVolume: v })}
+            />
+            <SettingsSlider
+              label={tSet.sfxLabel}
+              valueText={`${Math.round(settings.sfxVolume * 100)}%`}
+              value={settings.sfxVolume}
+              min={0}
+              max={1}
+              step={0.05}
+              onChange={(v) => onChange({ ...settings, sfxVolume: v })}
+            />
+            <SettingsSlider
+              label={tSet.mouseLabel}
+              valueText={`${settings.mouseSensitivity.toFixed(1)}×`}
+              value={settings.mouseSensitivity}
+              min={0.5}
+              max={2.0}
+              step={0.1}
+              onChange={(v) => onChange({ ...settings, mouseSensitivity: v })}
+            />
+          </>
+        )}
 
-      <label className="block">
-        <div className="flex justify-between text-slate-700 font-medium mb-1">
-          <span>{tSet.mouseLabel}</span>
-          <span className="font-mono-tabular font-bold text-teal-700">
-            {settings.mouseSensitivity.toFixed(1)}×
-          </span>
-        </div>
-        <input
-          type="range"
-          min={0.5}
-          max={2.0}
-          step={0.1}
-          value={settings.mouseSensitivity}
-          onChange={(e) => onChange({ ...settings, mouseSensitivity: Number(e.target.value) })}
-          className="w-full accent-teal-600"
-        />
-      </label>
+        {tab === 'graphics' && (
+          <>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="mb-2 font-semibold text-slate-800">{tSet.graphicsPresetLabel}</div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'low', label: tSet.presetLow },
+                    { id: 'medium', label: tSet.presetMedium },
+                    { id: 'high', label: tSet.presetHigh },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => applyGraphicsPreset(p.id)}
+                    className={`rounded-lg border px-2.5 py-2 text-[11px] font-bold transition-colors cursor-pointer ${
+                      g.preset === p.id
+                        ? 'border-teal-600 bg-teal-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-        <div>
-          <div className="font-semibold text-slate-800">{tSet.atmosphereLabel}</div>
-          <div className="text-[11px] text-slate-500">{tSet.atmosphereDesc}</div>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            cozyAudio.playUiClick();
-            onChange({ ...settings, atmosphereFx: !settings.atmosphereFx });
-          }}
-          className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
-            settings.atmosphereFx
-              ? 'bg-teal-600 text-white hover:bg-teal-500'
-              : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
-          }`}
-        >
-          {settings.atmosphereFx ? tSet.active : tSet.off}
-        </button>
+            <SettingsSlider
+              label={tSet.renderScaleLabel}
+              valueText={`${Math.round(g.renderScale * 100)}%`}
+              value={g.renderScale}
+              min={0.6}
+              max={2.0}
+              step={0.05}
+              onChange={(v) => updateGraphics({ renderScale: v })}
+            />
+
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <div>
+                <div className="font-semibold text-slate-800">{tSet.shadowsLabel}</div>
+                <div className="text-[11px] text-slate-500">{tSet.shadowsDesc}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  cozyAudio.playUiClick();
+                  updateGraphics({ shadowsEnabled: !g.shadowsEnabled });
+                }}
+                className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                  g.shadowsEnabled
+                    ? 'bg-teal-600 text-white hover:bg-teal-500'
+                    : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                }`}
+              >
+                {g.shadowsEnabled ? tSet.active : tSet.off}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <span className="font-semibold text-slate-800">{tSet.shadowQualityLabel}</span>
+              <div className="flex gap-1.5">
+                {([512, 1024, 2048] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    disabled={!g.shadowsEnabled}
+                    onClick={() => {
+                      cozyAudio.playUiClick();
+                      updateGraphics({ shadowMapSize: sz });
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-40 ${
+                      g.shadowMapSize === sz
+                        ? 'bg-teal-600 text-white'
+                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <div>
+                <div className="font-semibold text-slate-800">{tSet.envLightingLabel}</div>
+                <div className="text-[11px] text-slate-500">{tSet.envLightingDesc}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  cozyAudio.playUiClick();
+                  updateGraphics({ envLighting: !g.envLighting });
+                }}
+                className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                  g.envLighting
+                    ? 'bg-teal-600 text-white hover:bg-teal-500'
+                    : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                }`}
+              >
+                {g.envLighting ? tSet.active : tSet.off}
+              </button>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">{tSet.fogLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cozyAudio.playUiClick();
+                    updateGraphics({ fogEnabled: !g.fogEnabled });
+                  }}
+                  className={`rounded-lg px-3 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    g.fogEnabled
+                      ? 'bg-teal-600 text-white hover:bg-teal-500'
+                      : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                  }`}
+                >
+                  {g.fogEnabled ? tSet.active : tSet.off}
+                </button>
+              </div>
+              <SettingsSlider
+                label={tSet.fogDensityLabel}
+                valueText={`${g.fogDensityScale.toFixed(2)}×`}
+                value={g.fogDensityScale}
+                min={0.2}
+                max={2.0}
+                step={0.05}
+                disabled={!g.fogEnabled}
+                onChange={(v) => updateGraphics({ fogDensityScale: v })}
+              />
+            </div>
+          </>
+        )}
+
+        {tab === 'post' && (
+          <>
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <div>
+                <div className="font-semibold text-slate-800">{tSet.atmosphereLabel}</div>
+                <div className="text-[11px] text-slate-500">{tSet.atmosphereDesc}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  cozyAudio.playUiClick();
+                  onChange({ ...settings, atmosphereFx: !settings.atmosphereFx });
+                }}
+                className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                  settings.atmosphereFx
+                    ? 'bg-teal-600 text-white hover:bg-teal-500'
+                    : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                }`}
+              >
+                {settings.atmosphereFx ? tSet.active : tSet.off}
+              </button>
+            </div>
+
+            {!settings.atmosphereFx && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+                {tSet.postOffHint}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-semibold text-slate-800">{tSet.cozyPresetsLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cozyAudio.playUiClick();
+                    onChange({
+                      ...settings,
+                      postProcess: { ...DEFAULT_POST_PROCESS_SETTINGS },
+                    });
+                  }}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  {tSet.resetPostProcess}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {(
+                  [
+                    { id: 'calm', label: tSet.cozyCalm },
+                    { id: 'sunset', label: tSet.cozySunset },
+                    { id: 'pastel', label: tSet.cozyPastel },
+                    { id: 'mystic', label: tSet.cozyMystic },
+                  ] as const
+                ).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      cozyAudio.playUiClick();
+                      onChange({
+                        ...settings,
+                        atmosphereFx: true,
+                        postProcess: { ...COZY_POST_PRESETS[preset.id] },
+                      });
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-teal-400 hover:bg-teal-50 cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <div>
+                <div className="font-semibold text-slate-800">{tSet.biomeAutoLabel}</div>
+                <div className="text-[11px] text-slate-500">{tSet.biomeAutoDesc}</div>
+              </div>
+              <button
+                type="button"
+                disabled={!settings.atmosphereFx}
+                onClick={() => {
+                  cozyAudio.playUiClick();
+                  updatePost({ biomeAutoTint: !pp.biomeAutoTint });
+                }}
+                className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-45 ${
+                  pp.biomeAutoTint
+                    ? 'bg-teal-600 text-white hover:bg-teal-500'
+                    : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                }`}
+              >
+                {pp.biomeAutoTint ? tSet.active : tSet.off}
+              </button>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">{tSet.bloomSection}</span>
+                <button
+                  type="button"
+                  disabled={!settings.atmosphereFx}
+                  onClick={() => {
+                    cozyAudio.playUiClick();
+                    updatePost({ bloomEnabled: !pp.bloomEnabled });
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-45 ${
+                    pp.bloomEnabled
+                      ? 'bg-teal-600 text-white hover:bg-teal-500'
+                      : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                  }`}
+                >
+                  {pp.bloomEnabled ? tSet.active : tSet.off}
+                </button>
+              </div>
+              <SettingsSlider
+                label={tSet.bloomStrengthLabel}
+                valueText={pp.bloomStrength.toFixed(2)}
+                value={pp.bloomStrength}
+                min={0}
+                max={1}
+                step={0.02}
+                disabled={!settings.atmosphereFx || !pp.bloomEnabled}
+                onChange={(v) => updatePost({ bloomStrength: v })}
+              />
+              <SettingsSlider
+                label={tSet.bloomRadiusLabel}
+                valueText={pp.bloomRadius.toFixed(2)}
+                value={pp.bloomRadius}
+                min={0}
+                max={1}
+                step={0.02}
+                disabled={!settings.atmosphereFx || !pp.bloomEnabled}
+                onChange={(v) => updatePost({ bloomRadius: v })}
+              />
+              <SettingsSlider
+                label={tSet.bloomThresholdLabel}
+                valueText={pp.bloomThreshold.toFixed(2)}
+                value={pp.bloomThreshold}
+                min={0.5}
+                max={2.0}
+                step={0.05}
+                disabled={!settings.atmosphereFx || !pp.bloomEnabled}
+                onChange={(v) => updatePost({ bloomThreshold: v })}
+              />
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="font-semibold text-slate-800">{tSet.colorSection}</div>
+              <SettingsSlider
+                label={tSet.exposureLabel}
+                valueText={pp.exposure.toFixed(2)}
+                value={pp.exposure}
+                min={0.6}
+                max={1.5}
+                step={0.02}
+                onChange={(v) => updatePost({ exposure: v })}
+              />
+              <SettingsSlider
+                label={tSet.contrastLabel}
+                valueText={pp.contrast.toFixed(2)}
+                value={pp.contrast}
+                min={0.8}
+                max={1.4}
+                step={0.02}
+                disabled={!settings.atmosphereFx}
+                onChange={(v) => updatePost({ contrast: v })}
+              />
+              <SettingsSlider
+                label={tSet.saturationLabel}
+                valueText={pp.saturation.toFixed(2)}
+                value={pp.saturation}
+                min={0.5}
+                max={1.6}
+                step={0.02}
+                disabled={!settings.atmosphereFx}
+                onChange={(v) => updatePost({ saturation: v })}
+              />
+              <SettingsSlider
+                label={tSet.temperatureLabel}
+                valueText={pp.temperature.toFixed(2)}
+                value={pp.temperature}
+                min={-0.4}
+                max={0.4}
+                step={0.02}
+                disabled={!settings.atmosphereFx}
+                onChange={(v) => updatePost({ temperature: v })}
+              />
+              <SettingsSlider
+                label={tSet.tintLabel}
+                valueText={pp.tint.toFixed(2)}
+                value={pp.tint}
+                min={-0.3}
+                max={0.3}
+                step={0.02}
+                disabled={!settings.atmosphereFx}
+                onChange={(v) => updatePost({ tint: v })}
+              />
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="font-semibold text-slate-800">{tSet.toneVignetteSection}</div>
+              <SettingsSlider
+                label={tSet.splitStrengthLabel}
+                valueText={pp.splitStrength.toFixed(2)}
+                value={pp.splitStrength}
+                min={0}
+                max={0.5}
+                step={0.02}
+                disabled={!settings.atmosphereFx}
+                onChange={(v) => updatePost({ splitStrength: v })}
+              />
+              <div className="grid grid-cols-3 gap-2 pt-0.5">
+                <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-700">
+                  <span>{tSet.shadowTintLabel}</span>
+                  <input
+                    type="color"
+                    disabled={!settings.atmosphereFx}
+                    value={pp.shadowTint}
+                    onChange={(e) => updatePost({ shadowTint: e.target.value })}
+                    className="h-7 w-full cursor-pointer rounded border border-slate-300 bg-white p-0.5 disabled:opacity-45"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-700">
+                  <span>{tSet.highlightTintLabel}</span>
+                  <input
+                    type="color"
+                    disabled={!settings.atmosphereFx}
+                    value={pp.highlightTint}
+                    onChange={(e) => updatePost({ highlightTint: e.target.value })}
+                    className="h-7 w-full cursor-pointer rounded border border-slate-300 bg-white p-0.5 disabled:opacity-45"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-700">
+                  <span>{tSet.vignetteColorLabel}</span>
+                  <input
+                    type="color"
+                    disabled={!settings.atmosphereFx}
+                    value={pp.vignetteColor}
+                    onChange={(e) => updatePost({ vignetteColor: e.target.value })}
+                    className="h-7 w-full cursor-pointer rounded border border-slate-300 bg-white p-0.5 disabled:opacity-45"
+                  />
+                </label>
+              </div>
+              <SettingsSlider
+                label={tSet.vignetteIntensityLabel}
+                valueText={pp.vignetteIntensity.toFixed(2)}
+                value={pp.vignetteIntensity}
+                min={0}
+                max={0.6}
+                step={0.02}
+                disabled={!settings.atmosphereFx}
+                onChange={(v) => updatePost({ vignetteIntensity: v })}
+              />
+              <SettingsSlider
+                label={tSet.vignetteSmoothnessLabel}
+                valueText={pp.vignetteSmoothness.toFixed(2)}
+                value={pp.vignetteSmoothness}
+                min={0.1}
+                max={1.0}
+                step={0.02}
+                disabled={!settings.atmosphereFx}
+                onChange={(v) => updatePost({ vignetteSmoothness: v })}
+              />
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
