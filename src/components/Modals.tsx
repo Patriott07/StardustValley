@@ -99,6 +99,7 @@ interface ModalsProps {
   onSkipCutscene: () => void;
   onAdvanceDialog: () => void;
   onDialogAction: (action: DialogChoice['action']) => void;
+  onSellFish: (speciesId: string, count?: number) => void;
   onSellAllFish: () => void;
   onExchangeCoins: (amount: number) => void;
   onUpgradeRod: () => void;
@@ -121,6 +122,7 @@ export const Modals: React.FC<ModalsProps> = ({
   onSkipCutscene,
   onAdvanceDialog,
   onDialogAction,
+  onSellFish,
   onSellAllFish,
   onExchangeCoins,
   onUpgradeRod,
@@ -254,8 +256,8 @@ export const Modals: React.FC<ModalsProps> = ({
   ) {
     return (
       <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between">
-        <div className="flex h-14 items-center justify-between bg-slate-950/90 px-6 text-white">
-          <div className="text-xs font-semibold tracking-wider text-teal-300">
+        <div className="flex h-20 sm:h-24 items-center justify-between bg-black px-8 text-white">
+          <div className="text-xs font-semibold tracking-widest text-amber-300/90">
             {cutscene.stepLabel}
           </div>
           {cutscene.skippable && (
@@ -268,8 +270,10 @@ export const Modals: React.FC<ModalsProps> = ({
           )}
         </div>
 
-        <div className="bg-slate-950/92 px-6 py-5 text-center text-white">
-          <h3 className="font-display text-xl font-bold text-amber-300">{cutscene.title}</h3>
+        <div className="flex min-h-28 sm:min-h-32 flex-col items-center justify-center bg-black px-8 py-5 text-center text-white">
+          <h3 className="font-display text-lg sm:text-xl font-bold text-amber-300">
+            {cutscene.title}
+          </h3>
           <p className="mx-auto mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-100">
             {cutscene.caption}
           </p>
@@ -617,19 +621,46 @@ export const Modals: React.FC<ModalsProps> = ({
             {snap.fishInventory.length === 0 ? (
               <p className="mt-2 text-xs text-slate-500">{tM.market.emptyBasket}</p>
             ) : (
-              <div className="mt-3 max-h-28 space-y-1.5 overflow-y-auto pr-1 text-xs">
+              <div className="mt-3 max-h-40 space-y-2 overflow-y-auto pr-1 text-xs">
                 {snap.fishInventory.map((item) => {
                   const sp = FISH_SPECIES.find((f) => f.id === item.speciesId);
                   if (!sp) return null;
+                  const neededOrder = NPC_ORDERS.find(
+                    (o) =>
+                      o.targetSpeciesId === item.speciesId &&
+                      snap.discoveredOrderIds.includes(o.id) &&
+                      !snap.completedOrderIds.includes(o.id)
+                  );
                   return (
-                    <div key={item.speciesId} className="flex items-center justify-between text-slate-700">
-                      <span>
-                        {sp.name} × {item.count}{' '}
+                    <div
+                      key={item.speciesId}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-slate-50/90 px-2.5 py-1.5 text-slate-700"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="font-medium text-slate-800 truncate">
+                          {sp.name} × {item.count}
+                        </span>
                         <span className="text-slate-400">({sp.rarity})</span>
-                      </span>
-                      <span className="font-mono-tabular font-semibold text-amber-600">
-                        +{sp.coinValue * item.count} Coin
-                      </span>
+                        {neededOrder && (
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-300/70">
+                            {tM.market.questFishTag}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono-tabular font-semibold text-amber-600">
+                          +{sp.coinValue * item.count} Coin
+                        </span>
+                        <button
+                          onClick={() => {
+                            cozyAudio.playUiClick();
+                            onSellFish(item.speciesId, 1);
+                          }}
+                          className="rounded-md border border-teal-300 bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 cursor-pointer active:scale-95"
+                        >
+                          {formatText(tM.market.sellOne, { coins: sp.coinValue })}
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

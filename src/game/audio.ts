@@ -1,4 +1,4 @@
-import { AreaId } from './types';
+import { AreaId, FishRarity } from './types';
 
 // Beat-chart tuned progressions & timbres per area:
 // Area 1 (Beat 1 - Peaceful Warm Cozy): Cmaj7 -> Fmaj7 -> Am7 -> G6 kalimba/harp
@@ -7,7 +7,15 @@ import { AreaId } from './types';
 // Area 4 (Beat 2 - Ethereal Underwater): Fmaj9 -> G6sus -> Em9 -> Dm9 glass harp
 // Area 5 (Beat 4 - Sacred Climax): Em7 -> Gmaj7 -> Am7 -> Bm7 solemn chimes -> Radiant Cmaj9 on ending
 
-type MusicContextKey = 'beat1' | 'beat2' | 'beat3' | 'beat2_uw' | 'beat4' | 'ending';
+type MusicContextKey =
+  | 'intro_happy'
+  | 'intro_tense'
+  | 'beat1'
+  | 'beat2'
+  | 'beat3'
+  | 'beat2_uw'
+  | 'beat4'
+  | 'ending';
 
 interface MusicThemeConfig {
   chords: number[][];
@@ -22,6 +30,38 @@ interface MusicThemeConfig {
 }
 
 const MUSIC_THEMES: Record<MusicContextKey, MusicThemeConfig> = {
+  intro_happy: {
+    chords: [
+      [261.63, 329.63, 392.0, 523.25, 659.25, 523.25],
+      [196.0, 293.66, 392.0, 493.88, 587.33, 493.88],
+      [220.0, 329.63, 440.0, 523.25, 659.25, 523.25],
+      [174.61, 261.63, 349.23, 440.0, 523.25, 440.0],
+    ],
+    tempoMs: 360,
+    wave: 'sine',
+    padWave: 'sine',
+    filterHz: 3100,
+    harmonicMix: 0.3,
+    notePeak: 0.24,
+    padPeak: 0.09,
+    decaySec: 0.85,
+  },
+  intro_tense: {
+    chords: [
+      [110.0, 164.81, 220.0, 261.63, 220.0, 164.81],
+      [116.54, 174.61, 233.08, 261.63, 233.08, 174.61],
+      [98.0, 146.83, 196.0, 233.08, 196.0, 146.83],
+      [82.41, 123.47, 164.81, 207.65, 164.81, 123.47],
+    ],
+    tempoMs: 310,
+    wave: 'triangle',
+    padWave: 'triangle',
+    filterHz: 960,
+    harmonicMix: 0.14,
+    notePeak: 0.23,
+    padPeak: 0.11,
+    decaySec: 0.62,
+  },
   beat1: {
     chords: [
       [261.63, 329.63, 392.0, 493.88, 523.25, 659.25],
@@ -226,37 +266,52 @@ class CozyAudioEngine {
     return 'beat4';
   }
 
-  public setAreaMusic(areaId: AreaId, endingCompleted: boolean): void {
-    this.currentArea = areaId;
-    this.endingResolved = endingCompleted;
-    const nextTheme = this.resolveThemeKey(areaId, endingCompleted);
+  private transitionToTheme(nextTheme: MusicContextKey, immediate = false): void {
     if (nextTheme === this.activeThemeKey && this.pendingThemeKey === null) return;
 
-    // Smooth musical crossfade transition (~1.1s fade out + fade in)
-    this.pendingThemeKey = nextTheme;
     if (this.crossfadeTimer !== null) {
       clearTimeout(this.crossfadeTimer);
       this.crossfadeTimer = null;
     }
 
     const ctx = this.ctx;
-    if (ctx && this.musicCrossfadeGain) {
-      const now = ctx.currentTime;
-      this.musicCrossfadeGain.gain.cancelScheduledValues(now);
-      this.musicCrossfadeGain.gain.setTargetAtTime(0.02, now, 0.24);
-      this.crossfadeTimer = window.setTimeout(() => {
-        this.activeThemeKey = nextTheme;
-        this.pendingThemeKey = null;
-        this.stepIdx = 0;
-        this.chordIdx = 0;
-        if (this.ctx && this.musicCrossfadeGain) {
-          this.musicCrossfadeGain.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.35);
-        }
-      }, 550);
-    } else {
+    if (immediate || !ctx || !this.musicCrossfadeGain) {
       this.activeThemeKey = nextTheme;
       this.pendingThemeKey = null;
+      this.stepIdx = 0;
+      this.chordIdx = 0;
+      if (ctx && this.musicCrossfadeGain) {
+        this.musicCrossfadeGain.gain.cancelScheduledValues(ctx.currentTime);
+        this.musicCrossfadeGain.gain.setValueAtTime(1.0, ctx.currentTime);
+      }
+      return;
     }
+
+    // Smooth musical crossfade transition (~1.1s fade out + fade in)
+    this.pendingThemeKey = nextTheme;
+    const now = ctx.currentTime;
+    this.musicCrossfadeGain.gain.cancelScheduledValues(now);
+    this.musicCrossfadeGain.gain.setTargetAtTime(0.02, now, 0.24);
+    this.crossfadeTimer = window.setTimeout(() => {
+      this.activeThemeKey = nextTheme;
+      this.pendingThemeKey = null;
+      this.stepIdx = 0;
+      this.chordIdx = 0;
+      if (this.ctx && this.musicCrossfadeGain) {
+        this.musicCrossfadeGain.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.35);
+      }
+    }, 550);
+  }
+
+  public setIntroMusicPhase(phase: 'happy' | 'tense', immediate = false): void {
+    this.transitionToTheme(phase === 'happy' ? 'intro_happy' : 'intro_tense', immediate);
+  }
+
+  public setAreaMusic(areaId: AreaId, endingCompleted: boolean): void {
+    this.currentArea = areaId;
+    this.endingResolved = endingCompleted;
+    const nextTheme = this.resolveThemeKey(areaId, endingCompleted);
+    this.transitionToTheme(nextTheme, false);
   }
 
   public startAmbient(): void {
@@ -519,17 +574,19 @@ class CozyAudioEngine {
   }
 
   public playBite(): void {
-    // Priority ALERT bus — cuts clearly over music & ambience!
-    this.playTone(720, 0.13, 'sine', 0.28, undefined, 0, 'alert');
-    this.playTone(1046.5, 0.22, 'sine', 0.3, undefined, 0.08, 'alert');
+    // Priority ALERT bus — punchy water tug + high alert chime!
+    this.playFilteredNoiseBurst(0.14, 720, 260, 0.22, 'alert');
+    this.playTone(175, 0.14, 'triangle', 0.24, 92, 0, 'alert');
+    this.playTone(740, 0.12, 'sine', 0.28, undefined, 0.02, 'alert');
+    this.playTone(1108.73, 0.22, 'sine', 0.3, undefined, 0.09, 'alert');
   }
 
   public playReelTick(inSweetSpot = true): void {
     this.playTone(
-      inSweetSpot ? 540 + Math.random() * 90 : 280 + Math.random() * 45,
-      0.045,
+      inSweetSpot ? 560 + Math.random() * 90 : 275 + Math.random() * 45,
+      0.048,
       'triangle',
-      inSweetSpot ? 0.09 : 0.075
+      inSweetSpot ? 0.105 : 0.08
     );
   }
 
@@ -538,17 +595,61 @@ class CozyAudioEngine {
     this.playTone(270, 0.25, 'triangle', 0.13, 145, 0.12);
   }
 
-  public playCatch(rare = false, legendary = false): void {
-    const notes = legendary
-      ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
-      : rare
-        ? [523.25, 659.25, 783.99, 1046.5]
-        : [440, 554.37, 659.25, 880];
-    notes.forEach((f, idx) => {
-      this.playTone(f, 0.32, 'sine', legendary ? 0.24 : 0.2, undefined, idx * 0.08);
-    });
-    // Punchy bright sparkle chime
-    this.playTone(notes[notes.length - 1] * 1.5, 0.36, 'triangle', 0.12, undefined, 0.22);
+  public playCatch(rarity: FishRarity = 'Umum'): void {
+    // 1. Immediate physical water-breach whip & splash (shared tactile foundation scaled by tier)
+    const isLeg = rarity === 'Legendaris';
+    const isEpic = rarity === 'Epik';
+    const isRare = rarity === 'Langka';
+
+    this.playFilteredNoiseBurst(
+      isLeg ? 0.55 : isEpic ? 0.42 : isRare ? 0.32 : 0.24,
+      isLeg ? 1900 : 1450,
+      isLeg ? 210 : 320,
+      isLeg ? 0.34 : isEpic ? 0.28 : 0.22,
+      isLeg || isEpic ? 'alert' : 'feedback'
+    );
+
+    // 2. Sub-bass impact punch so every catch has weight
+    this.playTone(
+      isLeg ? 115 : isEpic ? 135 : isRare ? 155 : 175,
+      isLeg ? 0.45 : isEpic ? 0.34 : 0.2,
+      'triangle',
+      isLeg ? 0.34 : isEpic ? 0.27 : isRare ? 0.2 : 0.16,
+      isLeg ? 38 : isEpic ? 48 : 78,
+      0,
+      isLeg || isEpic ? 'alert' : 'feedback'
+    );
+
+    // 3. Tiered melodic & harmonic signature
+    if (isLeg) {
+      // Majestic soaring golden fanfare + octave chime resonance
+      const fanfare = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98];
+      fanfare.forEach((f, idx) => {
+        this.playTone(f, 0.48, 'sine', 0.26, undefined, 0.04 + idx * 0.075, 'alert');
+      });
+      this.playTone(1046.5, 0.85, 'triangle', 0.2, undefined, 0.32, 'alert');
+      this.playTone(2093.0, 0.65, 'sine', 0.16, undefined, 0.44, 'alert');
+    } else if (isEpic) {
+      // Lush mystic violet arpeggio + glittering fifth chime
+      const notes = [392.0, 493.88, 587.33, 739.99, 987.77, 1174.66];
+      notes.forEach((f, idx) => {
+        this.playTone(f, 0.4, 'sine', 0.23, undefined, 0.03 + idx * 0.07, 'alert');
+      });
+      this.playTone(1479.98, 0.52, 'triangle', 0.14, undefined, 0.34);
+    } else if (isRare) {
+      // Crisp bright sky-blue sparkle climb
+      const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
+      notes.forEach((f, idx) => {
+        this.playTone(f, 0.32, 'sine', 0.21, undefined, 0.02 + idx * 0.068);
+      });
+      this.playTone(1567.98, 0.36, 'triangle', 0.12, undefined, 0.28);
+    } else {
+      // Snappy cheerful cozy pop
+      const notes = [440.0, 554.37, 659.25, 880.0];
+      notes.forEach((f, idx) => {
+        this.playTone(f, 0.24, 'sine', 0.19, undefined, 0.02 + idx * 0.065);
+      });
+    }
   }
 
   public playChestOpen(rarity: 'normal' | 'rare' | 'legendary' = 'normal'): void {
@@ -610,6 +711,12 @@ class CozyAudioEngine {
     chord.forEach((f, i) => {
       this.playTone(f, 1.4, 'sine', 0.18, undefined, i * 0.14);
     });
+  }
+
+  public playStormWaveCrash(): void {
+    this.playFilteredNoiseBurst(1.45, 780, 120, 0.34, 'alert');
+    this.playTone(135, 0.9, 'triangle', 0.28, 48, 0, 'alert');
+    this.playTone(88, 1.1, 'sine', 0.26, 38, 0.08, 'alert');
   }
 
   public dispose(): void {

@@ -668,6 +668,9 @@ export interface WorldHandles {
   boatWakeRings: THREE.Mesh[];
   bobberMesh: THREE.Mesh;
   fishingLine: THREE.Line;
+  catchFishGroup: THREE.Group;
+  catchFishMat: THREE.MeshStandardMaterial;
+  catchBurstLight: THREE.PointLight;
   interactables: InteractableItem[];
   solidColliders: SolidCollider[];
   hotspots: FishingHotspot[];
@@ -2544,11 +2547,14 @@ export function buildArchipelagoWorld(
   addRuinsWall(-16, 10, 1.8, 9.5, 12);
   addRuinsWall(16, -10, 1.8, 9.5, 12);
   addRuinsWall(16, 10, 1.8, 9.5, 12);
-  // Inner Sanctum Chamber Walls housing Sacred Scroll!
+  // Inner Sanctum Chamber Walls + Roof Lintel housing Sacred Scroll!
   addRuinsWall(-5.2, -5.5, 5.2, 8.2, 1.4);
   addRuinsWall(5.2, -5.5, 5.2, 8.2, 1.4);
   addRuinsWall(-5.2, 5.5, 5.2, 8.2, 1.4);
   addRuinsWall(5.2, 5.5, 5.2, 8.2, 1.4);
+  const sanctumRoof = new THREE.Mesh(new THREE.BoxGeometry(15.6, 1.1, 13.6), rockMat);
+  sanctumRoof.position.set(0, 8.8, 0);
+  ruinsGroup.add(sanctumRoof);
 
   // Broken Roof Lintels & Carved Pillars
   for (let i = 0; i < 8; i++) {
@@ -3892,6 +3898,32 @@ export function buildArchipelagoWorld(
   fishingLine.visible = false;
   root.add(fishingLine);
 
+  // --- Pre-allocated 3D Leaping Catch Fish & Splash Flash Light (Zero GC in tick) ---
+  const catchFishMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.25,
+      roughness: 0.28,
+      metalness: 0.2,
+    })
+  );
+  const catchFishGroup = new THREE.Group();
+  const cfBody = new THREE.Mesh(track(new THREE.SphereGeometry(0.32, 10, 8)), catchFishMat);
+  cfBody.scale.set(0.62, 0.78, 1.55);
+  const cfTail = new THREE.Mesh(track(new THREE.ConeGeometry(0.24, 0.42, 4)), catchFishMat);
+  cfTail.rotation.x = Math.PI / 2;
+  cfTail.position.set(0, 0, 0.56);
+  const cfFin = new THREE.Mesh(track(new THREE.ConeGeometry(0.14, 0.34, 4)), catchFishMat);
+  cfFin.position.set(0, 0.28, 0.05);
+  cfFin.rotation.x = -0.3;
+  catchFishGroup.add(cfBody, cfTail, cfFin);
+  catchFishGroup.visible = false;
+  root.add(catchFishGroup);
+
+  const catchBurstLight = new THREE.PointLight('#fbbf24', 0, 22, 1.4);
+  root.add(catchBurstLight);
+
   // --- Interactables Registry (Scaled 2.5x) ---
   const interactables: InteractableItem[] = [];
   const registerInteractable = (
@@ -3916,6 +3948,18 @@ export function buildArchipelagoWorld(
     track(new THREE.MeshStandardMaterial({ color: '#e76f51', roughness: 0.9 }))
   );
   picnicBlanket.position.set(2.4, 0.12, 0.9);
+  const picnicBasket = new THREE.Mesh(
+    new THREE.BoxGeometry(0.72, 0.44, 0.52),
+    track(new THREE.MeshStandardMaterial({ color: '#c68b59', roughness: 0.85 }))
+  );
+  picnicBasket.position.set(1.9, 0.34, 1.2);
+  picnicBasket.rotation.set(0.18, 0.45, -0.25);
+  const fallenMug = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.07, 0.16, 7),
+    track(new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.7 }))
+  );
+  fallenMug.position.set(2.75, 0.19, 1.45);
+  fallenMug.rotation.z = Math.PI / 2 - 0.15;
   const ribbonGlow = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.32, 0),
     track(
@@ -3928,7 +3972,7 @@ export function buildArchipelagoWorld(
   );
   ribbonGlow.position.set(2.4, 0.65, 0.9);
   floatingGems.push({ mesh: ribbonGlow, baseY: 0.65, speed: 1.5, phase: 0.2 });
-  wreckGroup.add(brokenHull, brokenMast, picnicBlanket, ribbonGlow);
+  wreckGroup.add(brokenHull, brokenMast, picnicBlanket, picnicBasket, fallenMug, ribbonGlow);
   const wreckY = getTerrainHeight(21, 192);
   registerInteractable(
     {
@@ -4846,6 +4890,9 @@ export function buildArchipelagoWorld(
     boatWakeRings,
     bobberMesh,
     fishingLine,
+    catchFishGroup,
+    catchFishMat,
+    catchBurstLight,
     interactables,
     solidColliders,
     hotspots,

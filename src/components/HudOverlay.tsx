@@ -2,6 +2,8 @@ import React from 'react';
 import {
   AlertTriangle,
   Anchor,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Fish,
   Flashlight,
@@ -22,17 +24,17 @@ function getCatchCardClasses(rarity: FishRarity): {
   switch (rarity) {
     case 'Legendaris':
       return {
-        card: 'border-amber-400 bg-gradient-to-r from-amber-50/95 via-yellow-50/95 to-orange-50/95 text-amber-950 shadow-amber-200/60',
-        badge: 'bg-amber-400/30 text-amber-900 border-amber-400/70',
+        card: 'border-amber-400 bg-gradient-to-r from-amber-50/96 via-yellow-50/96 to-orange-50/96 text-amber-950 shadow-xl shadow-amber-300/60 ring-2 ring-amber-400/70',
+        badge: 'bg-amber-400/35 text-amber-900 border-amber-400/80',
       };
     case 'Epik':
       return {
-        card: 'border-purple-400 bg-gradient-to-r from-purple-50/95 to-fuchsia-50/95 text-purple-950 shadow-purple-200/60',
-        badge: 'bg-purple-500/20 text-purple-900 border-purple-400/60',
+        card: 'border-purple-400 bg-gradient-to-r from-purple-50/96 to-fuchsia-50/96 text-purple-950 shadow-xl shadow-purple-300/55 ring-2 ring-purple-400/60',
+        badge: 'bg-purple-500/20 text-purple-900 border-purple-400/70',
       };
     case 'Langka':
       return {
-        card: 'border-sky-300 bg-gradient-to-r from-sky-50/95 to-cyan-50/95 text-sky-950 shadow-sky-200/60',
+        card: 'border-sky-400 bg-gradient-to-r from-sky-50/96 to-cyan-50/96 text-sky-950 shadow-lg shadow-sky-200/60 ring-1 ring-sky-400/50',
         badge: 'bg-sky-500/15 text-sky-800 border-sky-300',
       };
     default:
@@ -45,6 +47,8 @@ function getCatchCardClasses(rarity: FishRarity): {
 
 interface HudOverlayProps {
   snap: GameSnapshot;
+  hudInfoOpen: boolean;
+  onToggleHudInfo: () => void;
   onSelectSlot: (idx: number) => void;
   onToggleCamera: () => void;
   onFishAction: () => void;
@@ -60,6 +64,8 @@ function formatTimer(totalSec: number): string {
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   snap,
+  hudInfoOpen,
+  onToggleHudInfo,
   onSelectSlot,
   onToggleCamera,
   onFishAction,
@@ -137,8 +143,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     {
       idx: 5,
       label: tHud.hotbar.sacred,
-      unlocked: snap.hasSacredScroll || snap.stardust > 0,
-      badge: snap.hasSacredScroll ? '1/1' : `${snap.stardust}`,
+      unlocked: snap.hasSacredScroll,
+      badge: snap.hasSacredScroll ? '1/1' : null,
       icon: <ScrollText className="h-5 w-5 text-indigo-600" />,
       title: tHud.hotbar.sacredTitle,
     },
@@ -160,7 +166,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         />
       )}
 
-      {/* Brief Flash Vignette on Repeat Fish Catch (White) or Rare/Legendary Chest Open (Purple / Gold) */}
+      {/* Brief Flash Vignette on Catch (White / Sky / Purple / Gold) or Chest Open */}
       {snap.flashVignette && (
         <div
           key={snap.flashVignette.id}
@@ -168,10 +174,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           style={{
             boxShadow:
               snap.flashVignette.color === 'gold'
-                ? 'inset 0 0 130px rgba(251, 191, 36, 0.56)'
+                ? 'inset 0 0 155px rgba(251, 191, 36, 0.72)'
                 : snap.flashVignette.color === 'purple'
-                  ? 'inset 0 0 125px rgba(168, 85, 247, 0.50)'
-                  : 'inset 0 0 115px rgba(255, 255, 255, 0.58)',
+                  ? 'inset 0 0 140px rgba(168, 85, 247, 0.62)'
+                  : snap.flashVignette.color === 'sky'
+                    ? 'inset 0 0 125px rgba(56, 189, 248, 0.56)'
+                    : 'inset 0 0 115px rgba(255, 255, 255, 0.64)',
           }}
         />
       )}
@@ -190,7 +198,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               left: `${snap.playerScreenPos.x}%`,
               top: `${snap.playerScreenPos.y}%`,
             }}
-            className="pointer-events-auto fixed z-20 -translate-y-1/2 rounded-xl border border-teal-400/50 bg-teal-600/95 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg hover:bg-teal-500 whitespace-nowrap cursor-pointer active:scale-95"
+            className={`pointer-events-auto fixed z-20 -translate-y-1/2 ${
+              snap.cameraMode === 'first-person' ? '-translate-x-1/2' : ''
+            } rounded-xl border border-teal-400/50 bg-teal-600/95 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg hover:bg-teal-500 whitespace-nowrap cursor-pointer active:scale-95`}
           >
             [F] {snap.fishingZoneLabel ?? tHud.defaultFishBtn}
           </button>
@@ -199,65 +209,120 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {/* Top Row: Clean Frosted Pearl Cards (Zero Muddy Brown) */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col items-start gap-2">
-          <div className="pointer-events-auto max-w-sm rounded-2xl border border-white/80 bg-white/86 px-4 py-3 text-slate-800 shadow-lg">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <Compass className="h-3.5 w-3.5 text-teal-600 shrink-0" />
-              <span className="font-semibold text-slate-700">{snap.areaName}</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {snap.isOnBoat
-                  ? tHud.locationBoat
-                  : snap.isUnderwater
-                    ? tHud.locationUnderwater
-                    : snap.isInsideCave
-                      ? tHud.locationCave
-                      : tHud.locationLand}
-              </span>
+          <button
+            onClick={() => {
+              cozyAudio.playUiClick();
+              onToggleHudInfo();
+            }}
+            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/80 bg-white/88 px-3.5 py-2 text-xs text-slate-800 shadow-lg hover:bg-white transition-colors cursor-pointer active:scale-95"
+          >
+            <Compass className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+            <span className="font-semibold text-slate-800">{snap.areaName}</span>
+            <span className="text-slate-400" aria-hidden="true">·</span>
+            <span className="text-slate-500">
+              {snap.isOnBoat
+                ? tHud.locationBoat
+                : snap.isUnderwater
+                  ? tHud.locationUnderwater
+                  : snap.isInsideCave
+                    ? tHud.locationCave
+                    : tHud.locationLand}
+            </span>
+            <span className="mx-0.5 h-3.5 w-px bg-slate-200" />
+            <span className="font-mono-tabular font-bold text-teal-700">
+              {hudInfoOpen ? tHud.infoCloseGuide : tHud.infoOpenGuide}
+            </span>
+            {hudInfoOpen ? (
+              <ChevronUp className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+            )}
+          </button>
+
+          {!hudInfoOpen && (snap.activeMeteor || snap.activeFrenzy) && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+              {snap.activeMeteor && (
+                <button
+                  onClick={() => {
+                    cozyAudio.playUiClick();
+                    onToggleHudInfo();
+                  }}
+                  title={tHud.meteorEvent}
+                  className="flex items-center gap-1.5 rounded-xl border border-amber-300/90 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-amber-800 shadow-sm hover:bg-white cursor-pointer"
+                >
+                  <Sparkles className="h-3 w-3 text-amber-500" />
+                  <span className="font-mono-tabular">
+                    {formatTimer(snap.activeMeteor.secondsLeft)}
+                  </span>
+                </button>
+              )}
+              {snap.activeFrenzy && (
+                <button
+                  onClick={() => {
+                    cozyAudio.playUiClick();
+                    onToggleHudInfo();
+                  }}
+                  title={tHud.frenzyEvent}
+                  className="flex items-center gap-1.5 rounded-xl border border-yellow-300/90 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-yellow-800 shadow-sm hover:bg-white cursor-pointer"
+                >
+                  <Fish className="h-3 w-3 text-yellow-600" />
+                  <span className="font-mono-tabular">
+                    {formatTimer(snap.activeFrenzy.secondsLeft)}
+                  </span>
+                </button>
+              )}
             </div>
-            <h2 className="font-display mt-1 text-base font-bold leading-snug text-slate-900">
-              {mission.title}
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600">{mission.objective}</p>
-            <div className="mt-1.5 text-xs font-mono-tabular font-semibold text-teal-700">
-              {missionProgressLabel}
-            </div>
-          </div>
+          )}
+
+          {hudInfoOpen && (
+            <>
+              <div className="pointer-events-auto max-w-sm rounded-2xl border border-white/80 bg-white/86 px-4 py-3 text-slate-800 shadow-lg">
+                <h2 className="font-display text-base font-bold leading-snug text-slate-900">
+                  {mission.title}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{mission.objective}</p>
+                <div className="mt-1.5 text-xs font-mono-tabular font-semibold text-teal-700">
+                  {missionProgressLabel}
+                </div>
+              </div>
+
+              {snap.activeMeteor && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-300/90 bg-white/90 px-3 py-1.5 text-xs text-slate-800 shadow-md">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  <span className="font-semibold text-amber-800">{tHud.meteorEvent}</span>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
+                  <span className="text-slate-600">{snap.activeMeteor.areaName}</span>
+                  <span className="font-mono-tabular font-semibold text-slate-700">
+                    {snap.activeMeteor.distanceMeters}m
+                  </span>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
+                  <span className="font-mono-tabular text-amber-700">
+                    {formatTimer(snap.activeMeteor.secondsLeft)}
+                  </span>
+                </div>
+              )}
+
+              {snap.activeFrenzy && (
+                <div className="flex items-center gap-2 rounded-xl border border-yellow-300/90 bg-white/90 px-3 py-1.5 text-xs text-slate-800 shadow-md">
+                  <Fish className="h-3.5 w-3.5 shrink-0 text-yellow-600" />
+                  <span className="font-semibold text-yellow-800">{tHud.frenzyEvent}</span>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
+                  <span className="text-slate-600">{snap.activeFrenzy.areaName}</span>
+                  <span className="font-mono-tabular font-semibold text-slate-700">
+                    {snap.activeFrenzy.distanceMeters}m
+                  </span>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
+                  <span className="font-mono-tabular text-yellow-700">
+                    {formatTimer(snap.activeFrenzy.secondsLeft)}
+                  </span>
+                </div>
+              )}
+            </>
+          )}
 
           {snap.canFishHere && snap.isEpicSpot && (
             <div className="rounded-xl border border-amber-300 bg-amber-50/95 px-3.5 py-1.5 text-xs font-bold text-amber-800 shadow-md">
               {tHud.epicSpotBanner}
-            </div>
-          )}
-
-          {snap.activeMeteor && (
-            <div className="flex items-center gap-2 rounded-xl border border-amber-300/90 bg-white/90 px-3 py-1.5 text-xs text-slate-800 shadow-md">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-              <span className="font-semibold text-amber-800">{tHud.meteorEvent}</span>
-              <span className="text-slate-400" aria-hidden="true">·</span>
-              <span className="text-slate-600">{snap.activeMeteor.areaName}</span>
-              <span className="font-mono-tabular font-semibold text-slate-700">
-                {snap.activeMeteor.distanceMeters}m
-              </span>
-              <span className="text-slate-400" aria-hidden="true">·</span>
-              <span className="font-mono-tabular text-amber-700">
-                {formatTimer(snap.activeMeteor.secondsLeft)}
-              </span>
-            </div>
-          )}
-
-          {snap.activeFrenzy && (
-            <div className="flex items-center gap-2 rounded-xl border border-yellow-300/90 bg-white/90 px-3 py-1.5 text-xs text-slate-800 shadow-md">
-              <Fish className="h-3.5 w-3.5 shrink-0 text-yellow-600" />
-              <span className="font-semibold text-yellow-800">{tHud.frenzyEvent}</span>
-              <span className="text-slate-400" aria-hidden="true">·</span>
-              <span className="text-slate-600">{snap.activeFrenzy.areaName}</span>
-              <span className="font-mono-tabular font-semibold text-slate-700">
-                {snap.activeFrenzy.distanceMeters}m
-              </span>
-              <span className="text-slate-400" aria-hidden="true">·</span>
-              <span className="font-mono-tabular text-yellow-700">
-                {formatTimer(snap.activeFrenzy.secondsLeft)}
-              </span>
             </div>
           )}
         </div>
@@ -320,7 +385,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             return (
               <div
                 key={snap.catchBanner.id}
-                className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2 shadow-lg ${cls.card}`}
+                className={`animate-catch-pop flex items-center gap-3 rounded-2xl border px-3.5 py-2 shadow-lg ${cls.card}`}
               >
                 <span
                   className="h-3.5 w-3.5 rounded-full border border-slate-900/20 shrink-0"

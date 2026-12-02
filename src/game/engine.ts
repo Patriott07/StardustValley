@@ -25,6 +25,7 @@ import {
   DialogChoice,
   DialogState,
   FeedbackDelta,
+  FishRarity,
   FishSpecies,
   FishingHabitat,
   FishingState,
@@ -33,6 +34,7 @@ import {
   RewardPopupState,
 } from './types';
 import { cozyAudio } from './audio';
+import { IntroSceneHandle, createIntroCutsceneScene } from './introScene';
 import { AtmospherePostPipeline } from './postprocessing';
 import { BurstVfxSystem } from './vfx';
 import {
@@ -81,6 +83,7 @@ export interface EngineCallbacks {
   onReward: (reward: RewardPopupState | null) => void;
   onCutscene: (cutscene: CutsceneState | null) => void;
   onTransition: () => void;
+  onPostIntroPhase?: (phase: 'none' | 'loading' | 'fading') => void;
 }
 
 export class StardustGameEngine {
@@ -112,6 +115,9 @@ export class StardustGameEngine {
   private currentCamPos = new THREE.Vector3(30, 4.8, 206.5);
   private currentLookAt = new THREE.Vector3(30, 2.5, 193);
   private currentFov = 62;
+  private fovKick = 0;
+  private hitStopTimer = 0;
+  private rodWhipTimer = 0;
   private shakeTrauma = 0;
   private shockSpike = 0;
   private bloomBoost = 0;
@@ -243,6 +249,31 @@ export class StardustGameEngine {
   private bobberPos = new THREE.Vector3();
   private fishBiteDuration = 0;
   private hookedSpecies: FishSpecies | null = null;
+  private catchFishAnim: {
+    active: boolean;
+    age: number;
+    duration: number;
+    startX: number;
+    startY: number;
+    startZ: number;
+    arcHeight: number;
+    targetScale: number;
+    lightPeak: number;
+    rarity: FishRarity;
+    midBurstDone: boolean;
+  } = {
+    active: false,
+    age: 0,
+    duration: 0.5,
+    startX: 0,
+    startY: 0,
+    startZ: 0,
+    arcHeight: 2.5,
+    targetScale: 1,
+    lightPeak: 0,
+    rarity: 'Umum',
+    midBurstDone: false,
+  };
   private activeDialog: DialogState | null = null;
   private activeCutscene: {
     kind: 'intro' | 'ending';
@@ -250,6 +281,10 @@ export class StardustGameEngine {
     duration: number;
     lastSceneIdx: number;
   } | null = null;
+  private introScene: IntroSceneHandle | null = null;
+  private postIntroLoadingTimer: number | null = null;
+  private postIntroFadeTimer: number | null = null;
+  private pendingRewardTimer: number | null = null;
   private prospectAnim: {
     kind: 'cliff' | 'lighthouse';
     timer: number;
@@ -377,6 +412,10 @@ export class StardustGameEngine {
     const pr = this.getEffectivePixelRatio();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.introScene) {
+      this.introScene.camera.aspect = w / h;
+      this.introScene.camera.updateProjectionMatrix();
+    }
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
     this.postPipeline.setSize(w, h, pr);
@@ -518,47 +557,104 @@ export class StardustGameEngine {
     this.resetToFreshSession();
     this.started = true;
     this.lastAreaId = 1;
+    cozyAudio.setIntroMusicPhase('happy', true);
     cozyAudio.startAmbient();
-    cozyAudio.setAreaMusic(1, false);
     this.startIntroCutscene();
     this.emitSnapshot();
   }
 
+  private clearPostIntroTimers(): void {
+    if (this.postIntroLoadingTimer !== null) {
+      clearTimeout(this.postIntroLoadingTimer);
+      this.postIntroLoadingTimer = null;
+    }
+    if (this.postIntroFadeTimer !== null) {
+      clearTimeout(this.postIntroFadeTimer);
+      this.postIntroFadeTimer = null;
+    }
+    if (this.pendingRewardTimer !== null) {
+      clearTimeout(this.pendingRewardTimer);
+      this.pendingRewardTimer = null;
+    }
+  }
+
+  private disposeIntroScene(): void {
+    if (this.introScene) {
+      this.introScene.dispose();
+      this.introScene = null;
+    }
+  }
+
   private startIntroCutscene(): void {
+    this.clearPostIntroTimers();
+    this.callbacks.onPostIntroPhase?.('none');
+    this.disposeIntroScene();
+    this.introScene = createIntroCutsceneScene(this.camera.aspect);
     this.activeCutscene = {
       kind: 'intro',
       timer: 0,
-      duration: 15.0,
+      duration: 24.0,
       lastSceneIdx: -1,
     };
     this.setModalPaused(true, false);
     this.callbacks.onModal('cutscene');
-    this.updateIntroCutscene(0);
+    this.updateIntroCutscene(0, 0);
+  }
+
+  private finishIntroWithBlackout(): void {
+    this.clearPostIntroTimers();
+    this.activeCutscene = null;
+    this.disposeIntroScene();
+    this.callbacks.onCutscene(null);
+    this.callbacks.onPostIntroPhase?.('loading');
+
+    this.currentCamPos.set(30, 4.8, 206.5);
+    this.currentLookAt.set(30, 2.5, 193);
+    this.callbacks.onModal('none');
+    this.setModalPaused(true, false);
+    cozyAudio.setAreaMusic(1, false);
+    this.emitSnapshot();
+
+    this.postIntroLoadingTimer = window.setTimeout(() => {
+      this.postIntroLoadingTimer = null;
+      if (this.disposed || !this.started) return;
+      this.callbacks.onPostIntroPhase?.('fading');
+      this.closeModals();
+      this.showMonologue(GAME_TEXTS.storyMonologues.introComplete);
+      this.emitSnapshot();
+
+      this.postIntroFadeTimer = window.setTimeout(() => {
+        this.postIntroFadeTimer = null;
+        if (this.disposed) return;
+        this.callbacks.onPostIntroPhase?.('none');
+      }, 1050);
+    }, 2000);
   }
 
   public skipCutscene(): void {
     if (!this.activeCutscene) return;
     const kind = this.activeCutscene.kind;
+    if (kind === 'intro') {
+      this.finishIntroWithBlackout();
+      return;
+    }
     this.activeCutscene = null;
+    this.disposeIntroScene();
     this.callbacks.onCutscene(null);
     this.callbacks.onTransition();
-    if (kind === 'intro') {
-      this.currentCamPos.set(30, 4.8, 206.5);
-      this.currentLookAt.set(30, 2.5, 193);
-      this.closeModals();
-      this.showMonologue(GAME_TEXTS.storyMonologues.introComplete);
-    } else {
-      this.endingLerp = 1;
-      this.setModalPaused(true, false);
-      this.callbacks.onModal('ending');
-    }
+    this.endingLerp = 1;
+    this.setModalPaused(true, false);
+    this.callbacks.onModal('ending');
     this.emitSnapshot();
   }
 
   public backToTitle(): void {
     this.callbacks.onTransition();
+    this.clearPostIntroTimers();
+    this.callbacks.onPostIntroPhase?.('none');
     this.releasePointerLock();
     this.activeCutscene = null;
+    this.disposeIntroScene();
     this.prospectAnim = null;
     this.callbacks.onCutscene(null);
     this.closeModals();
@@ -569,8 +665,11 @@ export class StardustGameEngine {
 
   public teleportToArea(areaId: AreaId): void {
     if (!this.started) return;
+    this.clearPostIntroTimers();
+    this.callbacks.onPostIntroPhase?.('none');
     if (this.activeCutscene) {
       this.activeCutscene = null;
+      this.disposeIntroScene();
       this.callbacks.onCutscene(null);
     }
     if (this.prospectAnim) {
@@ -727,7 +826,10 @@ export class StardustGameEngine {
     this.wishText = '';
     this.endingCompleted = false;
     this.endingLerp = 0;
+    this.clearPostIntroTimers();
+    this.callbacks.onPostIntroPhase?.('none');
     this.activeCutscene = null;
+    this.disposeIntroScene();
     this.prospectAnim = null;
     this.callbacks.onCutscene(null);
 
@@ -767,6 +869,12 @@ export class StardustGameEngine {
     this.shakeTrauma = 0;
     this.shockSpike = 0;
     this.bloomBoost = 0;
+    this.fovKick = 0;
+    this.hitStopTimer = 0;
+    this.rodWhipTimer = 0;
+    this.catchFishAnim.active = false;
+    this.world.catchFishGroup.visible = false;
+    this.world.catchBurstLight.intensity = 0;
     this.squashY = 1.0;
     this.visualLeanX = 0;
     this.visualLeanZ = 0;
@@ -844,10 +952,11 @@ export class StardustGameEngine {
     });
   }
 
-  private addCameraShake(trauma: number, shock = 0, bloom = 0): void {
+  private addCameraShake(trauma: number, shock = 0, bloom = 0, fovPunch = 0): void {
     this.shakeTrauma = Math.min(1.0, Math.max(this.shakeTrauma, trauma));
     if (shock > 0) this.shockSpike = Math.min(1.0, Math.max(this.shockSpike, shock));
     if (bloom > 0) this.bloomBoost = Math.min(1.0, Math.max(this.bloomBoost, bloom));
+    if (fovPunch !== 0) this.fovKick = fovPunch;
   }
 
   private emitDelta(text: string, tone: FeedbackDelta['tone']): void {
@@ -856,7 +965,10 @@ export class StardustGameEngine {
     this.emitSnapshot();
   }
 
-  private triggerFlashVignette(color: 'white' | 'purple' | 'gold', duration = 0.55): void {
+  private triggerFlashVignette(
+    color: 'white' | 'sky' | 'purple' | 'gold',
+    duration = 0.55
+  ): void {
     this.flashVignette = { id: this.nextFlashId++, color };
     this.flashVignetteTimer = duration;
     this.emitSnapshot();
@@ -1645,6 +1757,37 @@ export class StardustGameEngine {
   }
 
   // --- Market & Economy Handlers (Selling Fish -> Gold Coin ONLY, 20 Coin = 1 Stardust) ---
+  public sellFish(speciesId: string, count = 1): void {
+    const idx = this.fishInventory.findIndex((i) => i.speciesId === speciesId);
+    if (idx === -1) return;
+    const item = this.fishInventory[idx];
+    const sellCount = Math.min(item.count, Math.max(1, count));
+    const sp = FISH_SPECIES.find((f) => f.id === speciesId);
+    const earnedCoins = sp ? sp.coinValue * sellCount : 0;
+
+    item.count -= sellCount;
+    if (item.count <= 0) {
+      this.fishInventory.splice(idx, 1);
+    }
+    this.goldCoins += earnedCoins;
+
+    if (this.missionStep === 1 && this.m1FishSold === 0) {
+      this.m1FishSold = 1;
+      this.showToast(formatText(GAME_TEXTS.toasts.fishSoldM1, { coins: earnedCoins }));
+    } else {
+      this.showToast(
+        formatText(GAME_TEXTS.toasts.fishSoldOne, {
+          name: sp?.name ?? speciesId,
+          count: sellCount,
+          coins: earnedCoins,
+        })
+      );
+    }
+    cozyAudio.playCoin();
+    this.saveProgress();
+    this.emitSnapshot();
+  }
+
   public sellAllFish(): void {
     if (this.fishInventory.length === 0) return;
     let earnedCoins = 0;
@@ -2194,21 +2337,93 @@ export class StardustGameEngine {
         this.world.bobberMesh.visible = false;
         this.world.fishingLine.visible = false;
 
-        cozyAudio.playCatch(
-          species.rarity === 'Langka' || species.rarity === 'Epik',
-          species.rarity === 'Legendaris'
+        // Tiered Game Feel & Atmosphere Polish per Rarity (Biasa / Langka / Epik / Legendaris)
+        const isLeg = r === 'Legendaris';
+        const isEpic = r === 'Epik';
+        const isRare = r === 'Langka';
+
+        cozyAudio.playCatch(r);
+
+        const bx = this.bobberPos.x;
+        const by = this.bobberPos.y;
+        const bz = this.bobberPos.z;
+        const px = this.world.player.group.position.x;
+        const py = this.world.player.group.position.y;
+        const pz = this.world.player.group.position.z;
+
+        // 1. Water breach splash + tiered sparkle fountains + concentric shockwave rings
+        this.vfx.spawnBurst(bx, by + 0.2, bz, 'splash', isLeg ? 36 : isEpic ? 28 : isRare ? 20 : 14);
+        if (isLeg) {
+          this.vfx.spawnBurst(bx, by + 0.35, bz, 'sparkle_gold', 38);
+          this.vfx.spawnBurst(px, py + 1.85, pz, 'sparkle_gold', 32);
+          this.vfx.spawnBurst(px, py + 2.0, pz, 'sparkle_cyan', 20);
+          this.vfx.spawnRing(bx, by + 0.1, bz, 0xfbbf24, 0.5, 7.2, 1.05);
+          this.vfx.spawnRing(bx, by + 0.14, bz, 0xfef08a, 0.35, 5.0, 0.85);
+          this.vfx.spawnRing(px, py + 0.2, pz, 0xfbbf24, 0.45, 5.8, 0.9);
+        } else if (isEpic) {
+          this.vfx.spawnBurst(bx, by + 0.3, bz, 'sparkle_purple', 28);
+          this.vfx.spawnBurst(px, py + 1.8, pz, 'sparkle_purple', 28);
+          this.vfx.spawnRing(bx, by + 0.1, bz, 0xc084fc, 0.45, 5.4, 0.88);
+          this.vfx.spawnRing(px, py + 0.2, pz, 0xe879f9, 0.4, 4.2, 0.72);
+        } else if (isRare) {
+          this.vfx.spawnBurst(bx, by + 0.25, bz, 'sparkle_sky', 22);
+          this.vfx.spawnBurst(px, py + 1.75, pz, 'sparkle_sky', 18);
+          this.vfx.spawnRing(bx, by + 0.1, bz, 0x38bdf8, 0.4, 3.8, 0.72);
+        } else {
+          this.vfx.spawnBurst(px, py + 1.65, pz, 'sparkle_teal', 12);
+          this.vfx.spawnRing(bx, by + 0.08, bz, 0x2dd4bf, 0.35, 2.8, 0.58);
+        }
+
+        // 2. Physical 3D leaping fish arc + dynamic splash flash light + character/rod recoil
+        this.world.catchFishMat.color.set(species.color);
+        this.world.catchFishMat.emissive.set(
+          isLeg ? '#fbbf24' : isEpic ? '#c084fc' : isRare ? '#38bdf8' : '#0f172a'
         );
-        this.vfx.spawnBurst(this.bobberPos.x, this.bobberPos.y + 0.2, this.bobberPos.z, 'splash', 18);
-        this.vfx.spawnBurst(
-          this.world.player.group.position.x,
-          this.world.player.group.position.y + 1.8,
-          this.world.player.group.position.z,
-          species.rarity === 'Legendaris' || species.rarity === 'Epik'
-            ? 'sparkle_gold'
-            : species.rarity === 'Langka'
-              ? 'sparkle_purple'
-              : 'sparkle_teal',
-          22
+        this.world.catchFishMat.emissiveIntensity = isLeg ? 1.65 : isEpic ? 0.95 : isRare ? 0.45 : 0.08;
+        this.world.catchBurstLight.color.set(
+          isLeg ? '#fbbf24' : isEpic ? '#c084fc' : isRare ? '#38bdf8' : '#99f6e4'
+        );
+        const lightPeak = isLeg ? 11.0 : isEpic ? 6.5 : isRare ? 3.8 : 1.5;
+        this.world.catchBurstLight.intensity = lightPeak;
+        this.world.catchBurstLight.position.set(bx, by + 1.2, bz);
+
+        this.catchFishAnim.active = true;
+        this.catchFishAnim.age = 0;
+        this.catchFishAnim.duration = isLeg ? 0.86 : isEpic ? 0.68 : isRare ? 0.54 : 0.42;
+        this.catchFishAnim.startX = bx;
+        this.catchFishAnim.startY = by + 0.15;
+        this.catchFishAnim.startZ = bz;
+        this.catchFishAnim.arcHeight = isLeg ? 6.3 : isEpic ? 4.7 : isRare ? 3.4 : 2.3;
+        this.catchFishAnim.targetScale = isLeg ? 2.2 : isEpic ? 1.6 : isRare ? 1.22 : 0.9;
+        this.catchFishAnim.lightPeak = lightPeak;
+        this.catchFishAnim.rarity = r;
+        this.catchFishAnim.midBurstDone = false;
+
+        this.rodWhipTimer = isLeg ? 0.58 : isEpic ? 0.48 : 0.38;
+        this.squashY = isLeg ? 1.34 : isEpic ? 1.26 : isRare ? 1.2 : 1.14;
+
+        // 3. Hit-stop micro freeze + quadratic trauma shake + FOV punch + chromatic/bloom spike
+        this.hitStopTimer = isLeg ? 0.135 : isEpic ? 0.095 : isRare ? 0.055 : 0.03;
+        this.addCameraShake(
+          isLeg ? 1.0 : isEpic ? 0.86 : isRare ? 0.7 : 0.52,
+          isLeg ? 0.98 : isEpic ? 0.74 : isRare ? 0.46 : 0.24,
+          isLeg ? 1.0 : isEpic ? 0.85 : isRare ? 0.55 : 0.25,
+          isLeg ? -12.8 : isEpic ? -9.0 : isRare ? -6.2 : -3.6
+        );
+
+        // 4. Tiered edge vignette flash (white / sky / purple / gold)
+        const vigColor: 'white' | 'sky' | 'purple' | 'gold' = isLeg
+          ? 'gold'
+          : isEpic
+            ? 'purple'
+            : isRare
+              ? 'sky'
+              : inFrenzy
+                ? 'gold'
+                : 'white';
+        this.triggerFlashVignette(
+          vigColor,
+          isLeg ? 0.95 : isEpic ? 0.68 : isRare ? 0.52 : 0.42
         );
 
         this.catchBanner = {
@@ -2223,13 +2438,14 @@ export class StardustGameEngine {
         };
         this.catchBannerTimer = 4.2;
 
+        // Single popup ONLY if this fish is newly added to the Fish Book collection
+        // Wait briefly so 3D leaping fish, hit-stop, trauma shake & FOV kick play out cleanly!
         if (isNew) {
-          this.addCameraShake(
-            species.rarity === 'Legendaris' ? 0.48 : species.rarity === 'Epik' ? 0.38 : 0.28,
-            0.14,
-            0.55
-          );
-          this.showReward({
+          if (this.pendingRewardTimer !== null) {
+            clearTimeout(this.pendingRewardTimer);
+          }
+          const delayMs = isLeg ? 720 : isEpic ? 560 : isRare ? 460 : 380;
+          const rewardPayload: RewardPopupState = {
             title: formatText(GAME_TEXTS.rewards.fishCatch.title, {
               name: species.name,
               weight: weightKg,
@@ -2248,15 +2464,12 @@ export class StardustGameEngine {
                   : 'normal',
             visual: 'fish',
             accentColor: species.color,
-          });
-        } else {
-          // Repeat catch: skip popup, give punchy camera shake + crisp white/gold vignette flash!
-          this.triggerFlashVignette(inFrenzy ? 'gold' : 'white', 0.45);
-          this.addCameraShake(
-            species.rarity === 'Legendaris' ? 0.52 : species.rarity === 'Epik' ? 0.42 : 0.34,
-            0.18,
-            0.45
-          );
+          };
+          this.pendingRewardTimer = window.setTimeout(() => {
+            this.pendingRewardTimer = null;
+            if (this.disposed || !this.started || this.pausedForModal) return;
+            this.showReward(rewardPayload);
+          }, delayMs);
         }
 
         this.saveProgress();
@@ -2496,22 +2709,34 @@ export class StardustGameEngine {
     }
 
     // Decay transient Game Juice timers & update pooled particle bursts
-    this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.9);
-    this.shockSpike = Math.max(0, this.shockSpike - dt * 2.6);
-    this.bloomBoost = Math.max(0, this.bloomBoost - dt * 1.4);
+    this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.65);
+    this.shockSpike = Math.max(0, this.shockSpike - dt * 2.4);
+    this.bloomBoost = Math.max(0, this.bloomBoost - dt * 1.35);
+    this.fovKick = THREE.MathUtils.damp(this.fovKick, 0, 8.5, dt);
+    if (this.rodWhipTimer > 0) {
+      this.rodWhipTimer = Math.max(0, this.rodWhipTimer - dt);
+    }
     if (this.traumaAlertTimer > 0) {
       this.traumaAlertTimer = Math.max(0, this.traumaAlertTimer - dt);
     }
-    this.vfx.update(dt);
+
+    let simDt = dt;
+    if (this.hitStopTimer > 0 && this.started && (!this.pausedForModal || this.isDialogOpen)) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      simDt = dt * 0.08;
+    }
+
+    this.vfx.update(simDt);
+    this.updateCatchFishVisual(simDt, elapsed);
 
     if (this.activeCutscene) {
       this.activeCutscene.timer += dt;
       if (this.activeCutscene.kind === 'intro') {
-        this.updateIntroCutscene(this.activeCutscene.timer);
+        this.updateIntroCutscene(this.activeCutscene.timer, dt);
       } else {
         this.updateEndingCutscene(this.activeCutscene.timer);
       }
-      if (this.activeCutscene.timer >= this.activeCutscene.duration) {
+      if (this.activeCutscene && this.activeCutscene.timer >= this.activeCutscene.duration) {
         this.skipCutscene();
       }
     } else if (this.prospectAnim) {
@@ -2524,10 +2749,10 @@ export class StardustGameEngine {
         if (this.guardCooldownTimer > 0) {
           this.guardCooldownTimer = Math.max(0, this.guardCooldownTimer - dt);
         }
-        this.updateWorldEvents(dt, elapsed, true);
-        this.updatePlayerAndCamera(dt, elapsed);
-        this.updateArea5Guards(dt, elapsed);
-        this.updateFishing(dt, elapsed);
+        this.updateWorldEvents(simDt, elapsed, true);
+        this.updatePlayerAndCamera(simDt, elapsed);
+        this.updateArea5Guards(simDt, elapsed);
+        this.updateFishing(simDt, elapsed);
       } else {
         // Keep player camera live & event visuals gently pulsing during dialog!
         this.updateWorldEvents(dt, elapsed, false);
@@ -2541,45 +2766,52 @@ export class StardustGameEngine {
       this.camera.lookAt(14, 34, -80);
     }
 
-    // Dynamic FOV Juice (widens gently while sailing / jumping, focuses softly during reeling or dialog/cutscenes)
-    const targetFov = this.activeCutscene || this.prospectAnim
-      ? 58
-      : this.isDialogOpen
-        ? 57.5
-        : this.fishing.phase === 'reeling' || this.fishing.phase === 'biting'
+    if (this.activeCutscene?.kind === 'intro' && this.introScene) {
+      this.renderer.toneMappingExposure = 0.98;
+      this.renderer.render(this.introScene.scene, this.introScene.camera);
+    } else {
+      // Dynamic FOV Juice (widens gently while sailing, narrows on focus, punches cleanly on catch)
+      const baseTargetFov = this.activeCutscene || this.prospectAnim
+        ? 58
+        : this.isDialogOpen
           ? 57.5
-          : this.isOnBoat
-            ? 62 + Math.min(4.5, Math.abs(this.boatSpeedSmooth) * 0.28)
-            : 62;
-    this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 5.5, dt);
-    if (Math.abs(this.camera.fov - this.currentFov) > 0.02) {
-      this.camera.fov = this.currentFov;
-      this.camera.updateProjectionMatrix();
+          : this.fishing.phase === 'reeling' || this.fishing.phase === 'biting'
+            ? 56.5
+            : this.isOnBoat
+              ? 62 + Math.min(4.5, Math.abs(this.boatSpeedSmooth) * 0.28)
+              : 62;
+      const targetFov = THREE.MathUtils.clamp(baseTargetFov + this.fovKick, 44, 74);
+      const fovDamp = Math.abs(this.fovKick) > 0.35 ? 14.0 : 6.0;
+      this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, fovDamp, dt);
+      if (Math.abs(this.camera.fov - this.currentFov) > 0.02) {
+        this.camera.fov = this.currentFov;
+        this.camera.updateProjectionMatrix();
+      }
+
+      const px = this.world.player.group.position.x;
+      const pz = this.world.player.group.position.z;
+      const insideCaveNow = isInsideCave(px, pz);
+
+      this.world.skyMesh.position.copy(this.camera.position);
+      this.world.caveInteriorGroup.visible = insideCaveNow;
+
+      this.renderer.toneMappingExposure = this.settings.atmosphereFx
+        ? 0.98
+        : this.settings.postProcess.exposure;
+
+      const currentArea = this.isUnderwater ? 4 : getAreaAt(px, pz);
+      this.postPipeline.update(dt, elapsed, {
+        areaId: currentArea,
+        isInsideCave: insideCaveNow,
+        isUnderwater: this.isUnderwater,
+        isDialogOrCutscene: Boolean(this.activeCutscene || this.prospectAnim || this.isDialogOpen),
+        endingCompleted: this.endingCompleted,
+        oxygen: this.oxygen,
+        shockSpike: this.shockSpike,
+        bloomBoost: this.bloomBoost,
+      });
+      this.postPipeline.render(this.renderer, this.scene, this.camera);
     }
-
-    const px = this.world.player.group.position.x;
-    const pz = this.world.player.group.position.z;
-    const insideCaveNow = isInsideCave(px, pz);
-
-    this.world.skyMesh.position.copy(this.camera.position);
-    this.world.caveInteriorGroup.visible = insideCaveNow;
-
-    this.renderer.toneMappingExposure = this.settings.atmosphereFx
-      ? 0.98
-      : this.settings.postProcess.exposure;
-
-    const currentArea = this.isUnderwater ? 4 : getAreaAt(px, pz);
-    this.postPipeline.update(dt, elapsed, {
-      areaId: currentArea,
-      isInsideCave: insideCaveNow,
-      isUnderwater: this.isUnderwater,
-      isDialogOrCutscene: Boolean(this.activeCutscene || this.prospectAnim || this.isDialogOpen),
-      endingCompleted: this.endingCompleted,
-      oxygen: this.oxygen,
-      shockSpike: this.shockSpike,
-      bloomBoost: this.bloomBoost,
-    });
-    this.postPipeline.render(this.renderer, this.scene, this.camera);
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
@@ -2722,31 +2954,20 @@ export class StardustGameEngine {
     }
   }
 
-  private updateIntroCutscene(t: number): void {
-    if (!this.activeCutscene) return;
-    let sceneIdx = 0;
-    if (t < 4.8) {
-      sceneIdx = 0;
-      const u = t / 4.8;
-      this.camera.position.set(-28 + u * 16, 5.5 + Math.sin(u * Math.PI) * 1.5, 48 - u * 18);
-      this.camera.lookAt(-15, 1.5, 10);
-    } else if (t < 9.8) {
-      sceneIdx = 1;
-      const u = (t - 4.8) / 5.0;
-      this.camera.position.set(17 + u * 11, 4.4 - u * 0.6, 205 + u * 2);
-      this.camera.lookAt(27, 1.6, 195);
-    } else {
-      sceneIdx = 2;
-      const u = Math.min(1, (t - 9.8) / 5.2);
-      const ease = u * u * (3 - 2 * u);
-      this.camera.position.set(30 - ease * 8, 6 + ease * 22, 195 - ease * 88);
-      this.camera.lookAt(10, 14 + ease * 42, 40 - ease * 210);
+  private updateIntroCutscene(t: number, dt = 0): void {
+    if (!this.activeCutscene || !this.introScene) return;
+    const res = this.introScene.update(t, dt);
+    if (res.waveCrashNow) {
+      cozyAudio.playStormWaveCrash();
     }
 
-    if (sceneIdx !== this.activeCutscene.lastSceneIdx) {
-      this.activeCutscene.lastSceneIdx = sceneIdx;
+    if (res.sceneIdx !== this.activeCutscene.lastSceneIdx) {
+      this.activeCutscene.lastSceneIdx = res.sceneIdx;
+      if (res.sceneIdx === 1) {
+        cozyAudio.setIntroMusicPhase('tense', false);
+      }
       const introScenes = GAME_TEXTS.cutscenes.intro;
-      const sc = introScenes[sceneIdx] ?? introScenes[0];
+      const sc = introScenes[res.sceneIdx] ?? introScenes[0];
       this.callbacks.onCutscene({
         kind: 'intro',
         stepLabel: sc.stepLabel,
@@ -2754,6 +2975,10 @@ export class StardustGameEngine {
         caption: sc.caption,
         skippable: true,
       });
+    }
+
+    if (res.waveHitPlayerNow) {
+      this.finishIntroWithBlackout();
     }
   }
 
@@ -3243,7 +3468,9 @@ export class StardustGameEngine {
     this.world.player.visuals.rotation.x = this.visualLeanX;
     this.world.player.visuals.rotation.z = this.visualLeanZ;
 
-    if (this.fishing.phase === 'charging') {
+    if (this.rodWhipTimer > 0) {
+      this.world.player.rod.rotation.x = THREE.MathUtils.damp(this.world.player.rod.rotation.x, -0.95, 22, dt);
+    } else if (this.fishing.phase === 'charging') {
       this.world.player.rod.rotation.x = THREE.MathUtils.damp(
         this.world.player.rod.rotation.x,
         0.22 + this.fishing.castPower * 0.45,
@@ -3596,13 +3823,74 @@ export class StardustGameEngine {
       this.camera.lookAt(this.currentLookAt);
     }
 
-    // Apply decaying quadratic Trauma Camera Shake AFTER smoothing so damping never fights shake!
+    // Apply decaying quadratic Trauma Camera Shake + micro roll kick AFTER smoothing so damping never fights shake!
     if (this.shakeTrauma > 0.002) {
       const shakePower = this.shakeTrauma * this.shakeTrauma;
-      const amp = (this.cameraMode === 'first-person' ? 0.16 : 0.32) * shakePower;
+      const amp = (this.cameraMode === 'first-person' ? 0.26 : 0.62) * shakePower;
       this.camera.position.x += Math.sin(elapsed * 43.0) * amp;
       this.camera.position.y += Math.cos(elapsed * 57.0) * amp * 0.85;
       this.camera.position.z += Math.sin(elapsed * 37.0 + 1.3) * amp * 0.55;
+      this.camera.rotation.z += Math.sin(elapsed * 51.0) * 0.026 * shakePower;
+    }
+  }
+
+  private updateCatchFishVisual(dt: number, elapsed: number): void {
+    const cf = this.catchFishAnim;
+    if (!cf.active) {
+      if (this.world.catchBurstLight.intensity > 0.01) {
+        this.world.catchBurstLight.intensity = THREE.MathUtils.damp(
+          this.world.catchBurstLight.intensity,
+          0,
+          7,
+          dt
+        );
+      } else {
+        this.world.catchBurstLight.intensity = 0;
+      }
+      return;
+    }
+
+    cf.age += dt;
+    const u = THREE.MathUtils.clamp(cf.age / cf.duration, 0, 1);
+    const p = this.world.player.group.position;
+    const targetX = p.x;
+    const targetY = p.y + 1.45;
+    const targetZ = p.z;
+
+    const x = THREE.MathUtils.lerp(cf.startX, targetX, u);
+    const z = THREE.MathUtils.lerp(cf.startZ, targetZ, u);
+    const y = THREE.MathUtils.lerp(cf.startY, targetY, u) + Math.sin(u * Math.PI) * cf.arcHeight;
+
+    const fg = this.world.catchFishGroup;
+    fg.visible = true;
+    fg.position.set(x, y, z);
+
+    const dx = targetX - cf.startX;
+    const dz = targetZ - cf.startZ;
+    fg.rotation.y = Math.atan2(-dx, -dz) + Math.sin(elapsed * 26) * 0.25;
+    fg.rotation.x = Math.cos(u * Math.PI) * 1.15;
+    fg.rotation.z = Math.sin(u * Math.PI * 3) * 0.35;
+
+    const popScale = cf.targetScale * (u < 0.15 ? u / 0.15 : 1 - Math.max(0, u - 0.8) / 0.2 * 0.35);
+    fg.scale.setScalar(Math.max(0.15, popScale));
+
+    this.world.catchBurstLight.position.set(x, y + 0.5, z);
+    this.world.catchBurstLight.intensity = cf.lightPeak * (1 - u * 0.7);
+
+    if (!cf.midBurstDone && u >= 0.45) {
+      cf.midBurstDone = true;
+      if (cf.rarity === 'Legendaris') {
+        this.vfx.spawnBurst(x, y, z, 'sparkle_gold', 24);
+      } else if (cf.rarity === 'Epik') {
+        this.vfx.spawnBurst(x, y, z, 'sparkle_purple', 18);
+      } else if (cf.rarity === 'Langka') {
+        this.vfx.spawnBurst(x, y, z, 'sparkle_sky', 12);
+      }
+    }
+
+    if (u >= 1) {
+      cf.active = false;
+      fg.visible = false;
     }
   }
 
@@ -3623,6 +3911,8 @@ export class StardustGameEngine {
         const sy = THREE.MathUtils.clamp((-_v6.y * 0.5 + 0.5) * 100 - 2.0, 14, 82);
         playerScreenPos = { x: sx, y: sy };
       }
+    } else if (this.started && this.cameraMode === 'first-person') {
+      playerScreenPos = { x: 50, y: 58 };
     }
 
     const snap: GameSnapshot = {
@@ -3755,6 +4045,8 @@ export class StardustGameEngine {
     dom.removeEventListener('pointerdown', this.onPointerDown);
     dom.removeEventListener('wheel', this.onWheel);
     dom.removeEventListener('webglcontextlost', this.onContextLost);
+    this.clearPostIntroTimers();
+    this.disposeIntroScene();
     this.vfx.dispose();
     this.postPipeline.dispose();
     this.envTexture?.dispose();

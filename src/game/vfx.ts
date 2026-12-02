@@ -6,6 +6,7 @@ export type BurstPreset =
   | 'splash'
   | 'sparkle_gold'
   | 'sparkle_purple'
+  | 'sparkle_sky'
   | 'sparkle_teal'
   | 'sparkle_crimson'
   | 'sparkle_cyan'
@@ -223,6 +224,20 @@ export class BurstVfxSystem {
       scaleMax = 1.45;
       palette = [0xc084fc, 0xe879f9, 0xa855f7, 0xfef08a];
       this.spawnRing(x, y + 0.2, z, 0xc084fc, 0.5, 4.0, 0.68);
+    } else if (preset === 'sparkle_sky') {
+      n = count ?? 22;
+      speedMin = 2.0;
+      speedMax = 5.4;
+      upMin = 2.9;
+      upMax = 7.2;
+      gravity = 7.4;
+      drag = 1.85;
+      lifeMin = 0.48;
+      lifeMax = 0.9;
+      scaleMin = 0.68;
+      scaleMax = 1.38;
+      palette = [0x38bdf8, 0x7dd3fc, 0x0ea5e9, 0xffffff];
+      this.spawnRing(x, y + 0.2, z, 0x38bdf8, 0.45, 3.6, 0.64);
     } else if (preset === 'sparkle_teal') {
       n = count ?? 16;
       speedMin = 1.8;

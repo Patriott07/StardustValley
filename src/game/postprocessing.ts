@@ -32,6 +32,8 @@ const AtmospherePolishingShader = {
     uVignetteIntensity: { value: 0.09 },
     uVignetteSmoothness: { value: 0.56 },
     uVignetteColor: { value: new THREE.Color('#0e1c2b') },
+    uChromatic: { value: 0.0 },
+    uLensDistort: { value: 0.0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -54,10 +56,23 @@ const AtmospherePolishingShader = {
     uniform float uVignetteIntensity;
     uniform float uVignetteSmoothness;
     uniform vec3 uVignetteColor;
+    uniform float uChromatic;
+    uniform float uLensDistort;
     varying vec2 vUv;
 
     void main() {
-      vec3 col = texture2D(tDiffuse, vUv).rgb;
+      vec2 centered = vUv - 0.5;
+      float r2 = dot(centered, centered);
+      vec2 baseUv = clamp(0.5 + centered * (1.0 + uLensDistort * r2), 0.001, 0.999);
+      vec2 caOffset = centered * (uChromatic * 0.012);
+      vec3 col;
+      if (uChromatic > 0.0005) {
+        col.r = texture2D(tDiffuse, clamp(baseUv + caOffset, 0.001, 0.999)).r;
+        col.g = texture2D(tDiffuse, baseUv).g;
+        col.b = texture2D(tDiffuse, clamp(baseUv - caOffset, 0.001, 0.999)).b;
+      } else {
+        col = texture2D(tDiffuse, baseUv).rgb;
+      }
 
       // 1. White Balance (Temperature & Tint)
       col.r *= 1.0 + uTemperature * 0.14 + uTint * 0.05;
@@ -308,6 +323,13 @@ export class AtmospherePostPipeline {
       k,
       dt
     );
+
+    const targetChromatic =
+      state.shockSpike * 0.85 + (state.isUnderwater && state.oxygen < 30 ? 0.32 : 0.0);
+    const targetLensDistort =
+      (state.isUnderwater ? -0.14 : 0.0) - state.shockSpike * 0.22;
+    u.uChromatic.value = THREE.MathUtils.damp(u.uChromatic.value, targetChromatic, 14, dt);
+    u.uLensDistort.value = THREE.MathUtils.damp(u.uLensDistort.value, targetLensDistort, 12, dt);
 
     const colStep = 1 - Math.exp(-7 * dt);
     (u.uShadowTint.value as THREE.Color).lerp(this.targetShadowColor, colStep);

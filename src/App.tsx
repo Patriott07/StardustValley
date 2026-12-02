@@ -100,6 +100,8 @@ export default function App() {
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [rewardPopup, setRewardPopup] = useState<RewardPopupState | null>(null);
   const [cutscene, setCutscene] = useState<CutsceneState | null>(null);
+  const [postIntroPhase, setPostIntroPhase] = useState<'none' | 'loading' | 'fading'>('none');
+  const [hudInfoOpen, setHudInfoOpen] = useState(false);
   const [transitionOpacity, setTransitionOpacity] = useState(0);
   const [settings, setSettings] = useState<GameSettings>(() => ({
     ...DEFAULT_GAME_SETTINGS,
@@ -128,6 +130,7 @@ export default function App() {
       onReward: (r) => setRewardPopup(r),
       onCutscene: (c) => setCutscene(c),
       onTransition: triggerTransition,
+      onPostIntroPhase: (phase) => setPostIntroPhase(phase),
     });
     engineRef.current = engine;
 
@@ -165,6 +168,10 @@ export default function App() {
         return;
       }
 
+      if (postIntroPhase === 'loading') {
+        return;
+      }
+
       if (e.code === 'KeyQ') {
         if (activeModal === 'journal') {
           engineRef.current?.closeModals();
@@ -172,6 +179,8 @@ export default function App() {
           engineRef.current?.setModalPaused(true);
           setActiveModal('journal');
         }
+      } else if (e.code === 'KeyH' && activeModal === 'none') {
+        setHudInfoOpen((prev) => !prev);
       } else if (e.code === 'Escape') {
         if (
           activeModal === 'pause' ||
@@ -196,7 +205,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleGlobalKeys);
     return () => window.removeEventListener('keydown', handleGlobalKeys);
-  }, [snap.started, activeModal]);
+  }, [snap.started, activeModal, postIntroPhase]);
 
   const handleOpenModal = (m: ActiveModal) => {
     if (m === 'none') {
@@ -212,7 +221,8 @@ export default function App() {
     engineRef.current?.applySettings(next);
   };
 
-  const hideCursor = snap.started && activeModal === 'none';
+  const hideCursor = snap.started && activeModal === 'none' && postIntroPhase === 'none';
+  const showHud = snap.started && activeModal !== 'cutscene' && !cutscene;
 
   return (
     <div
@@ -223,10 +233,12 @@ export default function App() {
       {/* Dedicated WebGL Mount Container */}
       <div ref={canvasMountRef} className="absolute inset-0 h-full w-full" />
 
-      {/* Clean Semantic HUD Overlay */}
-      {snap.started && (
+      {/* Clean Semantic HUD Overlay (Hidden cleanly during cutscenes) */}
+      {showHud && (
         <HudOverlay
           snap={snap}
+          hudInfoOpen={hudInfoOpen}
+          onToggleHudInfo={() => setHudInfoOpen((prev) => !prev)}
           onSelectSlot={(idx) => engineRef.current?.selectHotbarSlot(idx)}
           onToggleCamera={() => engineRef.current?.toggleCameraMode()}
           onFishAction={() => engineRef.current?.handleFishingAction()}
@@ -250,6 +262,7 @@ export default function App() {
         onSkipCutscene={() => engineRef.current?.skipCutscene()}
         onAdvanceDialog={() => engineRef.current?.advanceDialog()}
         onDialogAction={(a) => engineRef.current?.executeDialogAction(a)}
+        onSellFish={(speciesId, count) => engineRef.current?.sellFish(speciesId, count)}
         onSellAllFish={() => engineRef.current?.sellAllFish()}
         onExchangeCoins={(amt) => engineRef.current?.exchangeCoinsForStardust(amt)}
         onUpgradeRod={() => engineRef.current?.upgradeFishingRod()}
@@ -258,9 +271,29 @@ export default function App() {
         onResetGame={() => engineRef.current?.resetProgress()}
       />
 
+      {/* Post-Intro Immediate Blackout -> 2s Loading -> Smooth Fade to Gameplay */}
+      <div
+        className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-black text-white ${
+          postIntroPhase === 'loading'
+            ? 'pointer-events-auto opacity-100 transition-opacity duration-100'
+            : postIntroPhase === 'fading'
+              ? 'pointer-events-none opacity-0 transition-opacity duration-1000 ease-out'
+              : 'pointer-events-none opacity-0 transition-none'
+        }`}
+      >
+        {postIntroPhase === 'loading' && (
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-7 w-7 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+            <span className="text-xs font-medium tracking-widest text-slate-300">
+              {GAME_TEXTS.ui.modals.postIntroLoading}
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* Smooth Scene Transition Curtain */}
       <div
-        className="pointer-events-none fixed inset-0 z-50 bg-slate-900 transition-opacity duration-300"
+        className="pointer-events-none fixed inset-0 z-40 bg-slate-900 transition-opacity duration-300"
         style={{ opacity: transitionOpacity }}
       />
     </div>

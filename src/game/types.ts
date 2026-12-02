@@ -307,7 +307,7 @@ export interface GameSnapshot {
   } | null;
   flashVignette: {
     id: number;
-    color: 'white' | 'purple' | 'gold';
+    color: 'white' | 'sky' | 'purple' | 'gold';
   } | null;
   guardCooldown: number;
   traumaAlert: boolean;
